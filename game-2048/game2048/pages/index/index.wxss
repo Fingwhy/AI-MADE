@@ -1,0 +1,393 @@
+.page {
+    box-sizing: border-box;
+    min-height: 100vh;
+    padding: 40rpx 33rpx 56rpx;
+    background: linear-gradient(180deg, #1a1f2c 0%, #0e1016 520rpx);
+}
+
+/* ---------- 顶部 ---------- */
+.topbar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+}
+
+.brand {
+    display: flex;
+    flex-direction: column;
+}
+
+.brand-title {
+    color: #f7f3e9;
+    font-size: 76rpx;
+    font-weight: 800;
+    letter-spacing: 2rpx;
+    line-height: 1;
+}
+
+.brand-desc {
+    margin-top: 14rpx;
+    color: #7d8798;
+    font-size: 22rpx;
+    letter-spacing: 1rpx;
+}
+
+.actions {
+    display: flex;
+    align-items: center;
+    padding-top: 8rpx;
+}
+
+.btn {
+    margin-left: 16rpx;
+    padding: 14rpx 28rpx;
+    border: 2rpx solid #2c3342;
+    border-radius: 999rpx;
+    background: #1b202b;
+    color: #cfd6e3;
+    font-size: 26rpx;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.btn-primary {
+    border-color: transparent;
+    background: linear-gradient(135deg, #f2ab48, #e8734a);
+    color: #2a1405;
+    font-weight: 600;
+}
+
+.btn-hover {
+    opacity: 0.78;
+}
+
+/* ---------- 记分 ---------- */
+.scorebar {
+    display: flex;
+    margin: 34rpx 0 26rpx;
+}
+
+.score-card {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: 18rpx 26rpx;
+    border: 2rpx solid #232a37;
+    border-radius: 18rpx;
+    background: #161a24;
+}
+
+.score-card + .score-card {
+    margin-left: 20rpx;
+}
+
+.score-label {
+    color: #818c9d;
+    font-size: 22rpx;
+    letter-spacing: 2rpx;
+}
+
+.score-value {
+    margin-top: 6rpx;
+    color: #f6f2e8;
+    font-size: 44rpx;
+    font-weight: 700;
+    line-height: 1.15;
+}
+
+/* ---------- 棋盘 ---------- */
+.board {
+    position: relative;
+    width: 684rpx;
+    height: 684rpx;
+    border-radius: 24rpx;
+    background: #161a23;
+    box-shadow: inset 0 0 70rpx rgba(0, 0, 0, 0.5), 0 12rpx 40rpx rgba(0, 0, 0, 0.35);
+}
+
+.grid {
+    position: absolute;
+    top: 20rpx;
+    left: 20rpx;
+    display: flex;
+    width: 644rpx;
+    height: 644rpx;
+    flex-wrap: wrap;
+    align-content: space-between;
+    justify-content: space-between;
+}
+
+.grid-cell {
+    width: 149rpx;
+    height: 149rpx;
+    border-radius: 14rpx;
+    background: #1f242f;
+}
+
+.tile {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 149rpx;
+    height: 149rpx;
+    transition: transform 110ms ease-out;
+    will-change: transform;
+}
+
+.tile-inner {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    border-radius: 14rpx;
+    box-shadow: 0 6rpx 16rpx rgba(0, 0, 0, 0.22);
+}
+
+.tile-text {
+    font-weight: 700;
+    line-height: 1;
+}
+
+/* 字号随位数收缩 */
+.size-lg {
+    font-size: 80rpx;
+}
+
+.size-md {
+    font-size: 64rpx;
+}
+
+.size-sm {
+    font-size: 50rpx;
+}
+
+.size-xs {
+    font-size: 40rpx;
+}
+
+.size-2xs {
+    font-size: 33rpx;
+}
+
+.size-3xs {
+    font-size: 27rpx;
+}
+
+/* 方块配色 */
+.tile-2 {
+    background: #ede4d4;
+    color: #4b4238;
+}
+
+.tile-4 {
+    background: #ebdcc0;
+    color: #4b4238;
+}
+
+.tile-8 {
+    background: #f2b179;
+    color: #fffaf3;
+}
+
+.tile-16 {
+    background: #f59563;
+    color: #fffaf3;
+}
+
+.tile-32 {
+    background: #f67c5f;
+    color: #fffaf3;
+}
+
+.tile-64 {
+    background: #f65e3b;
+    color: #fffaf3;
+}
+
+.tile-128 {
+    background: #edcf72;
+    color: #fffdf4;
+}
+
+.tile-256 {
+    background: #edcc61;
+    color: #fffdf4;
+}
+
+.tile-512 {
+    background: #edc850;
+    color: #fffdf4;
+}
+
+.tile-1024 {
+    background: #edc53f;
+    color: #fffdf4;
+}
+
+.tile-2048 {
+    background: #edc22e;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(237, 194, 46, 0.55);
+}
+
+/* 2048 之后继续加档，不设数值上限 */
+.tile-4096 {
+    background: #8b5cf6;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(139, 92, 246, 0.5);
+}
+
+.tile-8192 {
+    background: #6355d8;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(99, 85, 216, 0.5);
+}
+
+.tile-16384 {
+    background: #2f9fd0;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(47, 159, 208, 0.5);
+}
+
+.tile-32768 {
+    background: #1f9d6b;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(31, 157, 107, 0.5);
+}
+
+.tile-65536 {
+    background: #c65f3d;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(198, 95, 61, 0.5);
+}
+
+.tile-131072 {
+    background: #d1477a;
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(209, 71, 122, 0.5);
+}
+
+/* 131072 以上仍可继续合成，走中性色不封顶 */
+.tile-mega {
+    background: linear-gradient(135deg, #4d5566, #6f7a90);
+    color: #fffdf4;
+    box-shadow: 0 0 30rpx rgba(120, 132, 155, 0.45);
+}
+
+/* ---------- 动画 ---------- */
+@keyframes pop-a {
+    0% {
+        opacity: 0;
+        transform: scale(0.3);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes pop-b {
+    0% {
+        opacity: 0;
+        transform: scale(0.3);
+    }
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes merge-a {
+    0% {
+        transform: scale(1);
+    }
+    45% {
+        transform: scale(1.16);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+@keyframes merge-b {
+    0% {
+        transform: scale(1);
+    }
+    45% {
+        transform: scale(1.16);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.pop-a {
+    animation: pop-a 170ms ease-out;
+}
+
+.pop-b {
+    animation: pop-b 170ms ease-out;
+}
+
+.merge-a {
+    animation: merge-a 190ms ease-out;
+}
+
+.merge-b {
+    animation: merge-b 190ms ease-out;
+}
+
+/* ---------- 结束浮层 ---------- */
+.overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    width: 100%;
+    height: 100%;
+    align-items: center;
+    flex-direction: column;
+    justify-content: center;
+    border-radius: 24rpx;
+    background: rgba(9, 12, 18, 0.92);
+    z-index: 20;
+}
+
+.overlay-title {
+    color: #f8f4ea;
+    font-size: 56rpx;
+    font-weight: 800;
+    letter-spacing: 2rpx;
+}
+
+.overlay-desc {
+    margin-top: 16rpx;
+    color: #9aa5b6;
+    font-size: 26rpx;
+}
+
+.overlay-actions {
+    display: flex;
+    margin-top: 44rpx;
+    align-items: center;
+    justify-content: center;
+}
+
+.overlay-actions .btn {
+    margin: 0 10rpx;
+    padding: 18rpx 36rpx;
+    font-size: 28rpx;
+}
+
+/* ---------- 底部提示 ---------- */
+.tips {
+    margin-top: 34rpx;
+    text-align: center;
+}
+
+.tip-line {
+    color: #6d7686;
+    font-size: 23rpx;
+    line-height: 1.9;
+}

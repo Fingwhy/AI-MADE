@@ -1,0 +1,20 @@
+# 依赖
+node_modules/
+package-lock.json
+
+# 微信开发者工具本地配置
+project.private.config.json
+.wbapp_*.genie
+.workbuddy/
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# 构建与临时产物
+dist/
+*.log
+tests/_*.js
+tests/_*.txt
