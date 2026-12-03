@@ -294,8 +294,8 @@ const tipCall = calls.filter((c) => c.text.indexOf('滑动屏幕移动方块') =
 const metaCall = calls.filter((c) => c.text.indexOf('v2.') === 0).pop();
 check('说明文字按右对齐绘制', tipCall && tipCall.align === 'right', tipCall && tipCall.align);
 check('说明文字贴棋盘右边界', tipCall && Math.abs(tipCall.x - layout.tipsRight) <= 0.5, tipCall && tipCall.x);
-check('版本与更新时间已绘制', !!metaCall && metaCall.text === 'v2.1.1 · 游戏更新时间：2026/12/03', metaCall && metaCall.text);
-check('版本号排在更新时间之前', !!metaCall && metaCall.text.indexOf('v2.1.1') === 0 && metaCall.text.indexOf('游戏更新时间') > 0, metaCall && metaCall.text);
+check('版本与更新时间已绘制', !!metaCall && metaCall.text === 'v2.1.2 · 游戏更新时间：2026/12/03', metaCall && metaCall.text);
+check('版本号排在更新时间之前', !!metaCall && metaCall.text.indexOf('v2.1.2') === 0 && metaCall.text.indexOf('游戏更新时间') > 0, metaCall && metaCall.text);
 check('更新时间在说明上方', tipCall && metaCall && metaCall.y < tipCall.y, metaCall && metaCall.y);
 check('更新时间同样右对齐', metaCall && metaCall.align === 'right' && Math.abs(metaCall.x - layout.tipsRight) <= 0.5);
 check('更新时间颜色更淡', metaCall && metaCall.fillStyle === '#5c6577', metaCall && metaCall.fillStyle);
@@ -827,7 +827,7 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   // 不能写未来日期；发版当天必须改成今天，所以这里只在「晚于今天」时报错
   check('更新时间不晚于今天', meta.UPDATE_DATE <= todayText, meta.UPDATE_DATE + ' vs ' + todayText);
   // 版本号必须比已上线的 1.5.1 新，否则手机上分不清跑的是哪一版
-  check('版本号已递增到 2.1.1', meta.VERSION === '2.1.1', meta.VERSION);
+  check('版本号已递增到 2.1.2', meta.VERSION === '2.1.2', meta.VERSION);
 
   // ---------- 19. 滑动速度：手快时小位移也算滑动 ----------
   const { createApp: makeFast } = require('../game2048-game/src/app.js');
@@ -942,10 +942,13 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   const styleValues = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072];
   check('每个方块都有首次台词', styleValues.every((v) => typeof lines.FIRST_LINES[v] === 'string' && lines.FIRST_LINES[v].length > 0), styleValues.filter((v) => !lines.FIRST_LINES[v]).join(','));
   check('每个方块都有句库', styleValues.every((v) => Array.isArray(lines.LINES[v]) && lines.LINES[v].length > 0), styleValues.filter((v) => !lines.LINES[v]).join(','));
-  check('每个方块句库都补齐到 50 句', styleValues.every((v) => lines.LINES[v].length === lines.LINE_COUNT_TARGET), styleValues.filter((v) => lines.LINES[v].length !== lines.LINE_COUNT_TARGET).map((v) => v + ':' + lines.LINES[v].length).join(','));
+  // 131072 是特例：它是结局，只有「恭喜」一句，说完就到头了，不必凑满
+  const fullValues = styleValues.filter((v) => v !== 131072);
+  check('除 131072 外每个方块句库都补齐到 30 句', fullValues.every((v) => lines.LINES[v].length === lines.LINE_COUNT_TARGET), fullValues.filter((v) => lines.LINES[v].length !== lines.LINE_COUNT_TARGET).map((v) => v + ':' + lines.LINES[v].length).join(','));
+  check('131072 只有一句', lines.LINES[131072].length === 1 && lines.lineText(lines.LINES[131072][0]) === lines.FIRST_LINES[131072], lines.LINES[131072].length + '/' + lines.lineText(lines.LINES[131072][0]));
   check('句库没有重复句', styleValues.every((v) => new Set(lines.LINES[v].map(lines.lineText)).size === lines.LINES[v].length), styleValues.filter((v) => new Set(lines.LINES[v].map(lines.lineText)).size !== lines.LINES[v].length).join(','));
   check('句库里没有空句子', styleValues.every((v) => lines.LINES[v].every((line) => lines.lineText(line).length > 0)));
-  check('默认权重一致', lines.LINE_WEIGHT > 0 && lines.LINE_COUNT_TARGET === 50, lines.LINE_WEIGHT + '/' + lines.LINE_COUNT_TARGET);
+  check('默认权重一致', lines.LINE_WEIGHT > 0 && lines.LINE_COUNT_TARGET === 30, lines.LINE_WEIGHT + '/' + lines.LINE_COUNT_TARGET);
   check('重抽上限 6 次', lines.PICK_GUARD === 6, lines.PICK_GUARD);
 
   // 抽取：索引合法，且不抽到上一句

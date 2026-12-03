@@ -6,7 +6,7 @@
 
 | 项目 | 是什么 | 技术栈 | 状态 |
 | --- | --- | --- | --- |
-| [2048 微信小游戏](2048-wechat-minigame/) | 有台词的 2048。17 个数字各配 50 句台词，点方块它就跟你说话 | 原生微信小游戏 · Canvas 2D · 零依赖 | [![v2.1.1](https://img.shields.io/badge/v2.1.1-上线中-4a90d9)](2048-wechat-minigame/) |
+| [2048 微信小游戏](2048-wechat-minigame/) | 有台词的 2048。17 个数字各配一套台词，点方块它就跟你说话 | 原生微信小游戏 · Canvas 2D · 零依赖 | [![v2.1.2](https://img.shields.io/badge/v2.1.2-上线中-4a90d9)](2048-wechat-minigame/) |
 
 <p align="center">
   <img src="2048-wechat-minigame/tests/preview/shot-start.png" width="230" alt="2048 开局">
@@ -26,7 +26,7 @@
 - **台词用方块自己的颜色**，字和辉光都跟着变
 - **开局固定发两块 2**，并立刻听到 2 的开场白
 
-850 句台词全在 `src/lines.js`，抽取规则是加权随机 + 不与上一句重复 + 最多重抽 6 次。
+481 句台词全在 `src/lines.js`，抽取规则是加权随机 + 不与上一句重复 + 最多重抽 6 次。
 
 **在微信开发者工具里跑**：导入 `2048-wechat-minigame/game2048-game/`，开发模式选「小游戏」。
 
