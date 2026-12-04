@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>台词清晰度对比</title>
+<style>
+  html, body { margin: 0; background: #0f1117; color: #f6f2e8;
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .wrap { padding: 16px 12px 28px; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  p.note { font-size: 11px; color: #818c9d; margin: 0 0 16px; line-height: 1.6; }
+  .row { margin-bottom: 18px; }
+  .label { font-size: 11px; color: #818c9d; margin-bottom: 6px; }
+  .label b { color: #f0a144; font-weight: 600; }
+  canvas { display: block; width: 100%; border-radius: 8px; background: #191d26; }
+  .scale { font-size: 10px; color: #5c6577; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>呼吸低谷时的台词：旧画法 vs 新画法</h1>
+  <p class="note">两边都是「闪烁最低点」那一帧（alpha = 0.35），辉光强度完全一样。差别只在实心字吃不吃这个 alpha。</p>
+
+  <div class="row">
+    <div class="label"><b>旧画法</b>：整段文字统一 globalAlpha = 0.35，实心层也一起变半透明</div>
+    <canvas id="old"></canvas>
+    <div class="scale">字只有 35% 不透明 → 笔画和深色底混在一起，看着发灰、发糊</div>
+  </div>
+
+  <div class="row">
+    <div class="label"><b>新画法</b>：辉光层吃 alpha = 0.35，实心字恒为 1.0</div>
+    <canvas id="next"></canvas>
+    <div class="scale">光晕照样明暗呼吸，但字始终是实心的 → 任何时刻都读得清</div>
+  </div>
+
+  <div class="row">
+    <div class="label">笔画边缘放大 2.6 倍</div>
+    <canvas id="zoom"></canvas>
+    <div class="scale">左边旧画法，右边新画法。旧画法的笔画中间能透出背景色</div>
+  </div>
+
+  <h1 style="margin-top:26px">辉光强度：2.1.3 的 0.5×字号 vs 现在的 0.22×字号</h1>
+  <p class="note">2.1.3 已经把实心字单独画了一层，但辉光半径还是字号的一半。真机上 DPR 2~3，那半层光会被放大成一片雾，压在字上就是「光效太强」。</p>
+
+  <div class="row">
+    <div class="label"><b>2.1.3</b>：shadowBlur = 字号 × 0.5</div>
+    <canvas id="glowOld"></canvas>
+    <div class="scale">光晕铺得很开，字被包在一团亮雾里，边缘发毛</div>
+  </div>
+
+  <div class="row">
+    <div class="label"><b>现在</b>：shadowBlur = 字号 × 0.22</div>
+    <canvas id="glowNext"></canvas>
+    <div class="scale">只在字背后托一层，笔画边界清楚，仍然是「亮着的」</div>
+  </div>
+
+  <div class="row">
+    <div class="label">同样放大 2.6 倍看边缘</div>
+    <canvas id="glowZoom"></canvas>
+    <div class="scale">左边 2.1.3 的雾、右边现在的干净边缘</div>
+  </div>
+</div>
+<script>
+const sources = {"theme.js":"﻿/**\n * 配色与字号：与小程序版保持同一套视觉，131072 以上走 tile-mega，不封顶。\n */\n\nconst COLORS = {\n  bg: '#0f1117',\n  board: '#191d26',\n  cell: '#232834',\n  text: '#f6f2e8',\n  muted: '#818c9d',\n  mutedDim: '#5c6577',\n  panel: '#161a24',\n  panelBorder: '#232a37',\n  accent: '#f0a144',\n  accentText: '#2a1405',\n  overlay: 'rgba(9, 12, 18, 0.93)',\n  buttonGhost: 'rgba(255,255,255,0.14)',\n  notice: '#ffffff',\n  noticeGlow: 'rgba(226,236,255,0.85)',\n};\n\nconst TILE_STYLES = {\n  2: { bg: '#ede4d4', fg: '#4b4238' },\n  4: { bg: '#ebdcc0', fg: '#4b4238' },\n  8: { bg: '#f2b179', fg: '#fffaf3' },\n  16: { bg: '#f59563', fg: '#fffaf3' },\n  32: { bg: '#f67c5f', fg: '#fffaf3' },\n  64: { bg: '#f65e3b', fg: '#fffaf3' },\n  128: { bg: '#edcf72', fg: '#fffdf4' },\n  256: { bg: '#edcc61', fg: '#fffdf4' },\n  512: { bg: '#edc850', fg: '#fffdf4' },\n  1024: { bg: '#edc53f', fg: '#fffdf4' },\n  2048: { bg: '#edc22e', fg: '#fffdf4' },\n  4096: { bg: '#8b5cf6', fg: '#fffdf4' },\n  8192: { bg: '#6355d8', fg: '#fffdf4' },\n  16384: { bg: '#2f9fd0', fg: '#fffdf4' },\n  32768: { bg: '#1f9d6b', fg: '#fffdf4' },\n  65536: { bg: '#c65f3d', fg: '#fffdf4' },\n  131072: { bg: '#d1477a', fg: '#fffdf4' },\n};\n\nconst MEGA_STYLE = { bg: '#4d5566', fg: '#fffdf4' };\n\nfunction tileStyle(value) {\n  return TILE_STYLES[value] || MEGA_STYLE;\n}\n\n// 深色背景上直接拿方块底色当字色时，深紫、深蓝这类会发闷，按需往白里提一点，色相不变\nconst INK_MIN_LUMA = 0.72;\n\nfunction parseHex(hex) {\n  const s = String(hex || '').replace('#', '');\n  if (s.length === 3) {\n    return [parseInt(s[0] + s[0], 16), parseInt(s[1] + s[1], 16), parseInt(s[2] + s[2], 16)];\n  }\n  if (s.length !== 6) return null;\n  const rgb = [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];\n  return rgb.some((v) => isNaN(v)) ? null : rgb;\n}\n\nfunction toHex(rgb) {\n  return '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');\n}\n\nfunction liftColor(hex, minLuma) {\n  const rgb = parseHex(hex);\n  if (!rgb) return hex;\n  const luma = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;\n  const floor = minLuma === undefined ? INK_MIN_LUMA : minLuma;\n  if (luma >= floor) return hex;\n  const t = (floor - luma) / (1 - luma);\n  return toHex(rgb.map((v) => v + (255 - v) * t));\n}\n\n// 台词用的字色：方块底色，暗到看不清时朝白色提亮\nfunction noticeInk(value) {\n  return liftColor(tileStyle(value).bg);\n}\n\n// 位数越多字越小，任意大数都不溢出方块\nfunction tileFontSize(value, tileSize) {\n  const length = String(value).length;\n  if (length <= 2) return tileSize * 0.52;\n  if (length === 3) return tileSize * 0.42;\n  if (length === 4) return tileSize * 0.33;\n  if (length === 5) return tileSize * 0.27;\n  if (length === 6) return tileSize * 0.22;\n  return tileSize * 0.18;\n}\n\nmodule.exports = {\n  COLORS: COLORS,\n  tileStyle: tileStyle,\n  tileFontSize: tileFontSize,\n  liftColor: liftColor,\n  noticeInk: noticeInk,\n  INK_MIN_LUMA: INK_MIN_LUMA,\n};\n"};
+const cache = {};
+function load(name) {
+  if (!cache[name]) {
+    const module = { exports: {} };
+    new Function('module', 'exports', 'require', sources[name])(module, module.exports, () => ({}));
+    cache[name] = module.exports;
+  }
+  return cache[name];
+}
+const theme = load('theme.js');
+
+const TEXT = '你好呀，我是[2]，以后我们会经常见到';
+const INK = theme.noticeInk(2);
+const GLOW = INK;
+const DPR = Math.min(3, window.devicePixelRatio || 1);
+// 闪烁低谷的亮度，和 app.js 里的 MESSAGE_BLINK_FLOOR 一致
+const FLOOR = 0.35;
+
+function setup(id, cssW, cssH) {
+  const cv = document.getElementById(id);
+  cv.width = Math.round(cssW * DPR);
+  cv.height = Math.round(cssH * DPR);
+  cv.style.height = cssH + 'px';
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#191d26';
+  ctx.fillRect(0, 0, cssW, cssH);
+  return { ctx, cssW, cssH };
+}
+
+// mode: 'old'  = 2.1.3 及以前：辉光半径 0.5×字号，且实心字也吃 alpha
+//       'next' = 2.1.4：辉光压到 0.22×字号，只有辉光吃 alpha，实心字恒 1
+function paint(ctx, cx, y, fontSize, mode) {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold ' + fontSize + 'px sans-serif';
+  ctx.fillStyle = INK;
+  ctx.shadowColor = GLOW;
+  const x = Math.round(cx);
+  const old = mode === 'old';
+  const glowBlur = fontSize * (old ? 0.5 : 0.22) * (0.3 + 0.7 * FLOOR);
+
+  ctx.globalAlpha = FLOOR;
+  ctx.shadowBlur = glowBlur;
+  ctx.fillText(TEXT, x, y);
+
+  ctx.globalAlpha = old ? FLOOR : 1;
+  ctx.shadowBlur = 0;
+  ctx.fillText(TEXT, x, y);
+  ctx.restore();
+}
+
+const oldBox = setup('old', 351, 74);
+paint(oldBox.ctx, oldBox.cssW / 2, 37, 13, 'old');
+
+const nextBox = setup('next', 351, 74);
+paint(nextBox.ctx, nextBox.cssW / 2, 37, 13, 'next');
+
+// 放大对比：左右两块，各自把字的中间一段放大 2.6 倍铺满
+const zoom = document.getElementById('zoom');
+const ZW = 351, ZH = 96, FACTOR = 2.6, HALF = (ZW - 6) / 2;
+zoom.width = Math.round(ZW * DPR);
+zoom.height = Math.round(ZH * DPR);
+zoom.style.height = ZH + 'px';
+const zctx = zoom.getContext('2d');
+zctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+zctx.fillStyle = '#191d26';
+zctx.fillRect(0, 0, ZW, ZH);
+
+function paintZoomed(mode, originX) {
+  zctx.save();
+  zctx.beginPath();
+  zctx.rect(originX, 0, HALF, ZH);
+  zctx.clip();
+  zctx.fillStyle = '#191d26';
+  zctx.fillRect(originX, 0, HALF, ZH);
+  zctx.translate(originX + HALF / 2, ZH / 2);
+  zctx.scale(FACTOR, FACTOR);
+  paint(zctx, 0, 0, 13, mode);
+  zctx.restore();
+}
+paintZoomed('old', 0);
+paintZoomed('next', HALF + 6);
+
+zctx.strokeStyle = 'rgba(255,255,255,0.16)';
+zctx.beginPath();
+zctx.moveTo(HALF + 3, 0);
+zctx.lineTo(HALF + 3, ZH);
+zctx.stroke();
+
+// 辉光强度对比：只在半径上不同，实心字都是满的（看「光」本身）
+function paintGlow(ctx, cx, y, fontSize, blurRatio) {
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold ' + fontSize + 'px sans-serif';
+  ctx.fillStyle = INK;
+  ctx.shadowColor = GLOW;
+  const x = Math.round(cx);
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = fontSize * blurRatio;
+  ctx.fillText(TEXT, x, y);
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0;
+  ctx.fillText(TEXT, x, y);
+  ctx.restore();
+}
+
+const glowOldBox = setup('glowOld', 351, 74);
+paintGlow(glowOldBox.ctx, glowOldBox.cssW / 2, 37, 13, 0.5);
+
+const glowNextBox = setup('glowNext', 351, 74);
+paintGlow(glowNextBox.ctx, glowNextBox.cssW / 2, 37, 13, 0.22);
+
+const glowZoom = document.getElementById('glowZoom');
+glowZoom.width = Math.round(ZW * DPR);
+glowZoom.height = Math.round(ZH * DPR);
+glowZoom.style.height = ZH + 'px';
+const gzctx = glowZoom.getContext('2d');
+gzctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+gzctx.fillStyle = '#191d26';
+gzctx.fillRect(0, 0, ZW, ZH);
+
+function paintGlowZoom(blurRatio, originX) {
+  gzctx.save();
+  gzctx.beginPath();
+  gzctx.rect(originX, 0, HALF, ZH);
+  gzctx.clip();
+  gzctx.fillStyle = '#191d26';
+  gzctx.fillRect(originX, 0, HALF, ZH);
+  gzctx.translate(originX + HALF / 2, ZH / 2);
+  gzctx.scale(FACTOR, FACTOR);
+  paintGlow(gzctx, 0, 0, 13, blurRatio);
+  gzctx.restore();
+}
+paintGlowZoom(0.5, 0);
+paintGlowZoom(0.22, HALF + 6);
+
+gzctx.strokeStyle = 'rgba(255,255,255,0.16)';
+gzctx.beginPath();
+gzctx.moveTo(HALF + 3, 0);
+gzctx.lineTo(HALF + 3, ZH);
+gzctx.stroke();
+</script>
+</body>
+</html>

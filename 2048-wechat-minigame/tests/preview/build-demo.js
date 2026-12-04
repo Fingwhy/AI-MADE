@@ -108,7 +108,7 @@ const html = `<!DOCTYPE html>
       <div class="zone in"></div><div class="zone blink"></div><div class="zone out"></div>
       <div id="head"></div>
     </div>
-    <div class="legend"><b>首次留言：淡入 2s / 闪烁 10s / 淡出 2s</b><b>点击台词：亮起 0.26s / 停留 2.6s / 淡出 0.42s</b></div>
+    <div class="legend"><b>淡入 0.32s / 停留 0.9s + 0.2s×字数（1.5~5.2s）/ 淡出 0.5s</b><b>点击台词：亮起 0.26s / 同样按字数 / 淡出 0.42s</b></div>
   </div>
 </div>
 
@@ -148,7 +148,9 @@ const { computeLayout } = load('layout.js');
 
 const W = 375;
 const H = 812;
-const dpr = Math.min(3, window.devicePixelRatio || 1);
+// headless 截图拿不到真机 DPR，用 ?dpr=3 手动模拟手机（默认 1 便于看布局）
+const dprParam = Number(new URLSearchParams(location.search).get('dpr') || 0);
+const dpr = dprParam > 0 ? Math.min(4, dprParam) : Math.min(3, window.devicePixelRatio || 1);
 const canvas = document.getElementById('game');
 canvas.style.width = W + 'px';
 canvas.style.height = H + 'px';
@@ -158,7 +160,8 @@ canvas.height = Math.floor(H * dpr);
 const ctx = canvas.getContext('2d');
 ctx.scale(dpr, dpr);
 
-const app = createApp({ width: W, height: H, safeTop: 44, safeBottom: 34 });
+// 和 game.js 一样，把实际生效的缩放系数交给 app，字号与坐标才能吸附到整数物理像素
+const app = createApp({ width: W, height: H, safeTop: 44, safeBottom: 34, dpr: dpr, scale: canvas.width / W });
 const layout = computeLayout(W, H, 44, 34);
 
 // 左滑即可合成的两种盘面：2048 关与 4096 关
@@ -212,11 +215,33 @@ finger.style.top = layout.boardY + layout.size / 2 + 'px';
 const phaseEl = document.getElementById('phase');
 const alphaEl = document.getElementById('alpha');
 const headEl = document.getElementById('head');
+const zoneIn = document.querySelector('.zone.in');
+const zoneBlink = document.querySelector('.zone.blink');
+const zoneOut = document.querySelector('.zone.out');
 
-const IN_MS = 2000;
-const BLINK_MS = 10000;
-const OUT_MS = 2000;
-const TOTAL = IN_MS + BLINK_MS + OUT_MS;
+// 时间轴按当前这句话自身的时长来画：停留时长跟着字数走
+const TIMING = {
+  MESSAGE_IN: 320,
+  MESSAGE_OUT: 500,
+  TALK_IN: 260,
+  TALK_OUT: 420,
+  HOLD_BASE: 900,
+  HOLD_PER_CHAR: 200,
+  HOLD_MIN: 1500,
+  HOLD_MAX: 5200,
+};
+
+function spanOf(message) {
+  const talk = !!message && message.kind === 'talk';
+  const hold = message
+    ? Math.max(TIMING.HOLD_MIN, Math.min(TIMING.HOLD_MAX, TIMING.HOLD_BASE + message.text.length * TIMING.HOLD_PER_CHAR))
+    : TIMING.HOLD_MIN;
+  return {
+    inMs: talk ? TIMING.TALK_IN : TIMING.MESSAGE_IN,
+    holdMs: hold,
+    outMs: talk ? TIMING.TALK_OUT : TIMING.MESSAGE_OUT,
+  };
+}
 
 const SWIPE_AT = 360;
 const MOVE_AT = 900;
@@ -253,9 +278,9 @@ function play() {
 
   app.restart();
   if (scene === FRESH_SCENE) {
-    // 开局自带两块 2 和 2 的开场白；把时钟往前挪 3 秒，停在这句刚亮起的时候
+    // 开局自带两块 2 和 2 的开场白；默认停在刚亮起的时候，可用 ?at= 指定时刻
     messageAt = clock;
-    clock += 3000;
+    clock += freezeAt || 3000;
     phaseEl.textContent = '刚开新局 · 两块 2';
     alphaEl.textContent = 'α —';
     headEl.style.left = '0%';
@@ -269,6 +294,18 @@ function play() {
   phaseEl.textContent = '准备向左滑动';
   alphaEl.textContent = 'α —';
   headEl.style.left = '0%';
+
+  // 截图模式：把滑动脚本同步跑完再定格。
+  // headless 里 rAF 帧数很少，靠 frame() 累加时间经常走不到 900ms 那一步。
+  if (freezeAt >= MOVE_AT) {
+    swiped = true;
+    moved = true;
+    messageAt = epoch + MOVE_AT;
+    app.move('left', epoch + MOVE_AT);
+    clock = epoch + freezeAt;
+    app.update(clock);
+    paused = true;
+  }
 
   // 截图模式：开局就把「点一下最大的方块」这一下做掉，再把画面停住。
   // 这里临时把 Date.now 钉在同一个时刻，保证 app 内部记的起跳时间和演示时钟一致。
@@ -342,25 +379,29 @@ function updateHud() {
   const message = view.message;
   const talk = !!message && message.kind === 'talk';
 
-  // 首次留言 2s/10s/2s，点击台词 260ms/2600ms/420ms，时间轴跟着切换
-  const inMs = talk ? 260 : IN_MS;
-  const blinkMs = talk ? 2600 : BLINK_MS;
-  const outMs = talk ? 420 : OUT_MS;
+  // 时间轴按这句话自己的时长切换：淡入 → 停留 → 淡出
+  const span = spanOf(message);
+  const inMs = span.inMs;
+  const blinkMs = span.holdMs;
+  const outMs = span.outMs;
   const total = inMs + blinkMs + outMs;
 
   const progress = Math.max(0, Math.min(1, t / total));
   headEl.style.left = (progress * 100).toFixed(3) + '%';
   alphaEl.textContent = message ? 'α ' + fmt(message.alpha) : 'α —';
+  zoneIn.style.width = (inMs / total * 100).toFixed(2) + '%';
+  zoneBlink.style.width = (blinkMs / total * 100).toFixed(2) + '%';
+  zoneOut.style.width = (outMs / total * 100).toFixed(2) + '%';
 
   if (!message && t > 0) {
     if (!talk) finished = true;
-    phaseEl.textContent = talk ? '台词已消失' : '已消失 · 全程 ' + fmt(TOTAL / 1000) + 's';
+    phaseEl.textContent = talk ? '台词已消失' : '已消失 · 全程 ' + fmt(total / 1000) + 's';
     document.title = phaseEl.textContent + ' | ' + alphaEl.textContent;
     return;
   }
 
   if (t < inMs) phaseEl.textContent = (talk ? '台词淡入 · ' : '淡入中 · ') + fmt(t / 1000) + 's';
-  else if (t < inMs + blinkMs) phaseEl.textContent = (talk ? '台词亮着 · ' : '闪烁中 · ') + fmt((t - inMs) / 1000) + 's';
+  else if (t < inMs + blinkMs) phaseEl.textContent = (talk ? '台词亮着 · ' : '停留 · ') + fmt((t - inMs) / 1000) + 's / ' + fmt(blinkMs / 1000) + 's';
   else phaseEl.textContent = (talk ? '台词淡出 · ' : '淡出中 · ') + fmt((t - inMs - blinkMs) / 1000) + 's';
   document.title = phaseEl.textContent + ' | ' + alphaEl.textContent;
 }

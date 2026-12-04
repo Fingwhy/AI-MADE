@@ -101,6 +101,8 @@ function drawBoard(ctx, layout) {
 function drawTiles(ctx, layout, tiles) {
   const base = layout.tile;
   const radius = Math.max(6, base * 0.09);
+  const snap = typeof layout.snap === 'function' ? layout.snap : function (v) { return Math.round(v); };
+  const snapFont = typeof layout.snapFont === 'function' ? layout.snapFont : function (v) { return Math.round(v); };
 
   tiles.forEach((tile) => {
     const scale = tile.scale === undefined ? 1 : tile.scale;
@@ -112,15 +114,52 @@ function drawTiles(ctx, layout, tiles) {
     const y = tile.y + (base - w) / 2;
     const style = theme.tileStyle(tile.v);
 
+    // 正在说话的那一块：在它外面罩一圈白亮的光。
+    // 光必须画在方块之前，否则会被不透明的底盖住，只剩边上一圈毛刺。
+    // 用白色而不是方块自身的颜色——棋盘是深色，任何底色铺上去都会被吞掉，
+    // 只有白边在深底上始终有对比度。外圈再叠两圈逐层变淡的描边，
+    // 因为手机上的模糊半径会被 DPR 吃掉，光靠 shadowBlur 看不出层次。
+    if (tile.speak > 0.01) {
+      const halo = Math.max(2, base * 0.05);
+      const lit = 0.25 + 0.75 * tile.speak;
+
+      ctx.save();
+      ctx.globalAlpha = alpha * lit;
+      ctx.strokeStyle = COLORS.notice;
+      ctx.lineWidth = Math.max(5, base * 0.1);
+      ctx.shadowColor = COLORS.noticeGlow;
+      ctx.shadowBlur = halo * 6;
+      roundRect(ctx, x, y, w, w, radius * scale);
+      ctx.stroke();
+
+      ctx.shadowBlur = halo * 2;
+      ctx.globalAlpha = alpha * lit * 0.7;
+      ctx.lineWidth = Math.max(3, base * 0.05);
+      roundRect(ctx, x, y, w, w, radius * scale);
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = alpha * lit * 0.35;
+      ctx.lineWidth = Math.max(1.5, base * 0.022);
+      roundRect(ctx, x, y, w, w, radius * scale);
+      ctx.stroke();
+      ctx.restore();
+      ctx.globalAlpha = alpha;
+    }
+
     ctx.globalAlpha = alpha;
     fillRoundRect(ctx, x, y, w, w, radius * scale, style.bg);
 
     if (scale > 0.45) {
+      // 字号吸附到整数物理像素：canvas 对非整数字号会自己栅格化，笔画容易发虚；
+      // 坐标同样吸附，字才落在像素格上，真机上明显更实
+      const raw = theme.tileFontSize(tile.v, base) * scale;
+      const fontSize = snapFont(raw);
       ctx.fillStyle = style.fg;
-      ctx.font = 'bold ' + theme.tileFontSize(tile.v, base) * scale + 'px sans-serif';
+      ctx.font = 'bold ' + fontSize + 'px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(String(tile.v), x + w / 2, y + w / 2 + 1);
+      ctx.fillText(String(tile.v), snap(x + w / 2), snap(y + w / 2 + 1));
     }
     ctx.globalAlpha = 1;
   });
@@ -135,15 +174,31 @@ function noticeFontSize(layout, text) {
   return Math.max(9, Math.min(base, fitted));
 }
 
-// 合成里程碑 / 点击方块的台词：加粗 + 双层辉光，落在按钮行与棋盘之间的空白带正中。
+// 合成里程碑 / 点击方块的台词：落在按钮行与棋盘之间的空白带正中。
 // 颜色与辉光取这句话所属方块本体的底色（message.color），没有就退回默认白色。
+//
+// 清晰度是关键：真机上 DPR 通常 2~3，shadowBlur 会跟着放大成一团雾，
+// 于是分成两笔——先画一层很薄的辉光，再压一层完全不带阴影的实心字。
+// 只画辉光层的话笔画边缘永远是虚的，那才是手机上「看不清」的真凶。
+//
+// 还有一处更要命的：不能拿「呼吸亮度」当 globalAlpha 去画实心字。
+// 闪烁低谷时 alpha 只有 0.35，整句话连实心层一起变成 35% 透明，
+// 笔画和深色底一混就没有实心感了。所以辉光层吃 alpha，
+// 实心字吃 message.ink（淡入淡出才衰减，呼吸期间恒为 1）。
 function drawMessage(ctx, layout, message) {
   if (!message || message.alpha <= 0.01) return;
   const offset = message.offset || 0;
   const glow = message.glow === undefined ? message.alpha : message.glow;
-  const fontSize = noticeFontSize(layout, message.text);
-  const x = layout.width / 2;
-  const y = layout.noticeY + offset;
+  // 没有 ink 就当作「字是实心的」：这是安全默认值。
+  // 若退回用 alpha，任何忘了传 ink 的调用方都会重现「呼吸低谷整句发灰」的老问题。
+  const inkAlpha = message.ink === undefined ? 1 : message.ink;
+  const snap = typeof layout.snap === 'function' ? layout.snap : function (v) { return Math.round(v); };
+  const snapFont = typeof layout.snapFont === 'function' ? layout.snapFont : function (v) { return Math.round(v); };
+  // 字号吸附到整数物理像素：非整数字号会让 canvas 自己栅格化字形，笔画粗细不匀
+  const fontSize = snapFont(noticeFontSize(layout, message.text));
+  // 坐标同样吸附，避免基线骑在物理像素缝上
+  const x = snap(layout.width / 2);
+  const y = snap(layout.noticeY + offset);
   const ink = message.color || COLORS.notice;
   // 有方块底色时辉光也用同一个颜色；没指定就沿用原来的冷白辉光，柔和一些
   const glowColor = message.color || COLORS.noticeGlow;
@@ -152,18 +207,20 @@ function drawMessage(ctx, layout, message) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = 'bold ' + fontSize + 'px sans-serif';
-  ctx.globalAlpha = message.alpha;
   ctx.fillStyle = ink;
 
-  // 先画一层强辉光铺开，再压一层清晰的字，避免整体发虚
+  // 第一笔：一点点光晕。只为了在深色底上「托」一下字，不再自成一层雾。
+  // 半径压到字号的两成，随呼吸轻微起伏；再大就盖回字上了。
+  ctx.globalAlpha = message.alpha;
   ctx.shadowColor = glowColor;
-  ctx.shadowBlur = fontSize * 1.5 * (0.35 + 0.65 * glow);
+  ctx.shadowBlur = fontSize * 0.22 * (0.3 + 0.7 * glow);
   ctx.fillText(message.text, x, y);
 
-  ctx.shadowBlur = fontSize * 0.5 * (0.35 + 0.65 * glow);
-  ctx.fillText(message.text, x, y);
-
+  // 第二笔：关掉阴影重画一遍，这一遍才是玩家真正读的字
+  ctx.globalAlpha = inkAlpha;
   ctx.shadowBlur = 0;
+  ctx.fillText(message.text, x, y);
+
   ctx.restore();
   ctx.globalAlpha = 1;
 }
@@ -217,6 +274,20 @@ function drawOverlay(ctx, layout, view) {
 
 function draw(ctx, layout, view) {
   drawBackground(ctx, layout);
+
+  // 合成时的画面震动：整块内容顺着滑动方向甩一下再弹回来，背景不跟着动，
+  // 这样看起来像「内容被这一下推过去又弹回来」，而不是「屏幕在无规律地晃」。
+  // 位移要吸附到整数物理像素——2.1.6 花了不少功夫才把文字从半像素上拉回来，
+  // 这里要是不吸附，震动那 200ms 里字会重新糊掉。
+  const snap = typeof layout.snap === 'function' ? layout.snap : function (v) { return Math.round(v); };
+  const shake = view.shake || { x: 0, y: 0 };
+  const shakeX = snap(shake.x || 0);
+  const shakeY = snap(shake.y || 0);
+  if (shakeX || shakeY) {
+    ctx.save();
+    ctx.translate(shakeX, shakeY);
+  }
+
   drawHeader(ctx, layout);
   drawScoreCards(ctx, layout, view);
   drawNewGameButton(ctx, layout);
@@ -224,6 +295,8 @@ function draw(ctx, layout, view) {
   drawTiles(ctx, layout, view.tiles);
   if (view.message) drawMessage(ctx, layout, view.message);
   drawTips(ctx, layout, view);
+
+  if (shake) ctx.restore();
   if (view.overlay) drawOverlay(ctx, layout, view);
 }
 

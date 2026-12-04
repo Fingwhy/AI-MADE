@@ -4,7 +4,7 @@
  * noticeY 是按钮行与棋盘之间空白带的正中，供合成 2048 的留言使用。
  */
 
-function computeLayout(width, height, safeTop, safeBottom) {
+function computeLayout(width, height, safeTop, safeBottom, dpr, scale) {
   const margin = Math.round(Math.min(width * 0.05, 22));
   const headerTop = Math.round((safeTop || 20) + 8);
   const titleSize = Math.round(Math.min(36, width * 0.1));
@@ -41,9 +41,26 @@ function computeLayout(width, height, safeTop, safeBottom) {
   const noticeY = Math.round((contentTop + symmetricY) / 2);
   const noticeSize = Math.round(Math.min(16, width * 0.043));
 
+  // 真机 DPR 常是 2.75 / 3.5 这种非整数：逻辑坐标乘上去落在物理像素缝里，
+  // 笔画被抗锯齿摊平，看着就是「糊」。
+  // 优先用实际生效的缩放系数（canvas.width / 逻辑宽），它和标称 dpr 并不完全相等；
+  // 拿不到时退回标称 dpr，再拿不到就当 1（纯整数取整）。
+  const real = Number(scale) > 0 ? Number(scale) : Number(dpr);
+  const ratio = real > 0 ? real : 1;
+
   return {
     width: width,
     height: height,
+    dpr: ratio,
+    snap: function snap(value) {
+      // 把逻辑坐标吸附到最近的「1/dpr」格点，乘 dpr 之后必然落在整数物理像素上
+      return Math.round(value * ratio) / ratio;
+    },
+    snapFont: function snapFont(size) {
+      // 字号吸附到整数物理像素：15.3px × 2.75 = 42.08 → 42 / 2.75 = 15.2727
+      // 非整数字号会让 canvas 自己栅格化字形，笔画粗细不均
+      return Math.max(1, Math.round(size * ratio) / ratio);
+    },
     margin: margin,
     headerTop: headerTop,
     titleSize: titleSize,

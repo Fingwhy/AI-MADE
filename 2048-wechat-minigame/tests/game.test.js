@@ -6,6 +6,7 @@ const path = require('path');
 
 const texts = [];
 const calls = [];
+const shifts = [];
 const reports = [];
 const handlers = {};
 const storage = {};
@@ -23,6 +24,8 @@ function makeCtx() {
     shadowColor: '',
     shadowBlur: 0,
     scale: function scale() {},
+    setTransform: function setTransform() {},
+    translate: function translate(x, y) { shifts.push({ x: x, y: y }); },
     fillRect: function fillRect() {},
     clearRect: function clearRect() {},
     beginPath: function beginPath() {},
@@ -127,6 +130,7 @@ check('入口创建了触摸监听', typeof handlers.start === 'function' && typ
 const { computeLayout, hitTest } = require('../game2048-game/src/layout.js');
 const theme = require('../game2048-game/src/theme.js');
 const lines = require('../game2048-game/src/lines.js');
+const render = require('../game2048-game/src/render.js');
 const layout = computeLayout(375, 812, 44, 34);
 const span = 4 * layout.tile + 3 * layout.gap + 2 * layout.pad;
 check('棋盘内部尺寸自洽', Math.abs(span - layout.size) <= 1, span + ' vs ' + layout.size);
@@ -294,8 +298,8 @@ const tipCall = calls.filter((c) => c.text.indexOf('滑动屏幕移动方块') =
 const metaCall = calls.filter((c) => c.text.indexOf('v2.') === 0).pop();
 check('说明文字按右对齐绘制', tipCall && tipCall.align === 'right', tipCall && tipCall.align);
 check('说明文字贴棋盘右边界', tipCall && Math.abs(tipCall.x - layout.tipsRight) <= 0.5, tipCall && tipCall.x);
-check('版本与更新时间已绘制', !!metaCall && metaCall.text === 'v2.1.2 · 游戏更新时间：2026/12/03', metaCall && metaCall.text);
-check('版本号排在更新时间之前', !!metaCall && metaCall.text.indexOf('v2.1.2') === 0 && metaCall.text.indexOf('游戏更新时间') > 0, metaCall && metaCall.text);
+check('版本与更新时间已绘制', !!metaCall && metaCall.text === 'v2.3.1 · 游戏更新时间：2026/12/04', metaCall && metaCall.text);
+check('版本号排在更新时间之前', !!metaCall && metaCall.text.indexOf('v2.3.1') === 0 && metaCall.text.indexOf('游戏更新时间') > 0, metaCall && metaCall.text);
 check('更新时间在说明上方', tipCall && metaCall && metaCall.y < tipCall.y, metaCall && metaCall.y);
 check('更新时间同样右对齐', metaCall && metaCall.align === 'right' && Math.abs(metaCall.x - layout.tipsRight) <= 0.5);
 check('更新时间颜色更淡', metaCall && metaCall.fillStyle === '#5c6577', metaCall && metaCall.fillStyle);
@@ -374,35 +378,53 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   check('留言从全透明开始', messageAt0 && messageAt0.alpha === 0, messageAt0 && messageAt0.alpha);
   check('原位出现不移位', messageAt0 && messageAt0.offset === 0, messageAt0 && messageAt0.offset);
 
-  const messageRising = app.view(fuseAt + 1000).message;
-  check('淡入 2 秒时中点约半亮', !!messageRising && Math.abs(messageRising.alpha - 0.5) < 0.03, messageRising && messageRising.alpha);
+  const messageRising = app.view(fuseAt + 160).message;
+  check('淡入过半时约半亮', !!messageRising && Math.abs(messageRising.alpha - 0.5) < 0.03, messageRising && messageRising.alpha);
   check('淡入过程不移位', messageRising && messageRising.offset === 0, messageRising && messageRising.offset);
 
-  const messageIn = app.view(fuseAt + 2000).message;
-  check('2 秒淡入结束完全可见', !!messageIn && messageIn.alpha > 0.99, messageIn && messageIn.alpha);
-  check('闪烁期间位置不动', messageIn && messageIn.offset === 0, messageIn && messageIn.offset);
+  const messageIn = app.view(fuseAt + 400).message;
+  check('淡入结束后完全可见', !!messageIn && messageIn.alpha > 0.99, messageIn && messageIn.alpha);
+  check('停留期间位置不动', messageIn && messageIn.offset === 0, messageIn && messageIn.offset);
 
-  // 闪烁 10 秒内缓慢呼吸，不消失也不硬切
+  // 「或许，一切都有尽头」9 个字 → 900 + 9×200 = 2700ms 停留
+  // 停留期内辉光轻轻呼吸，不消失也不硬切
   const blinkSamples = [];
-  for (let i = 0; i <= 26; i += 1) {
-    const sample = app.view(fuseAt + 2000 + i * 100).message;
+  for (let i = 0; i <= 25; i += 1) {
+    const sample = app.view(fuseAt + 400 + i * 100).message;
     blinkSamples.push(sample ? sample.alpha : -1);
   }
   const blinkMin = Math.min(...blinkSamples);
   const blinkMax = Math.max(...blinkSamples);
-  check('闪烁期间始终可见', blinkSamples.every((v) => v >= 0.34), blinkSamples.map((v) => v.toFixed(2)).join(','));
-  check('闪烁确有明暗起伏', blinkMax >= 0.99 && blinkMin <= 0.4, blinkMin.toFixed(2) + '..' + blinkMax.toFixed(2));
-  check('闪烁不硬切到全黑', blinkMin > 0.3, blinkMin);
-  check('闪烁结束时停在最亮处', app.view(fuseAt + 11990).message.alpha > 0.98, app.view(fuseAt + 11990).message.alpha);
+  check('停留期间始终可见', blinkSamples.every((v) => v >= 0.7), blinkSamples.map((v) => v.toFixed(2)).join(','));
+  check('停留期间辉光仍有起伏', blinkMax >= 0.99 && blinkMin <= 0.85, blinkMin.toFixed(2) + '..' + blinkMax.toFixed(2));
+  check('起伏很浅，不抢字', blinkMin >= 0.7, blinkMin);
 
-  check('闪烁 10 秒后仍在', app.view(fuseAt + 12000).message !== null);
-  const fading = app.view(fuseAt + 13000).message;
+  // 呼吸只该让辉光起伏：实心字的不透明度（ink）在整个停留期必须一直是满的，
+  // 否则手机上亮度低谷那几秒整句话都是灰的，看着就是「模糊」。
+  const inkSamples = [];
+  for (let i = 0; i <= 25; i += 1) {
+    const sample = app.view(fuseAt + 400 + i * 100).message;
+    inkSamples.push(sample ? sample.ink : -1);
+  }
+  check('停留期间实心字始终不透明', inkSamples.every((v) => v === 1), inkSamples.join(','));
+  const dimPhase = app.view(fuseAt + 400 + 1250).message;
+  check('低谷时 alpha 已变暗', dimPhase && dimPhase.alpha < 0.9, dimPhase && dimPhase.alpha);
+  check('低谷时 ink 仍是满的', dimPhase && dimPhase.ink === 1, dimPhase && dimPhase.ink);
+
+  // 淡入阶段则要让字跟着渐显，不能一出现就硬切
+  const inkIn = app.view(fuseAt + 160).message;
+  check('淡入早期字还没完全亮起', inkIn && inkIn.ink > 0 && inkIn.ink < 1, inkIn && inkIn.ink);
+  check('淡入 400ms 后字已完全实心', app.view(fuseAt + 400).message.ink === 1, app.view(fuseAt + 400).message.ink);
+
+  // 320 + 2700 = 3020 停留结束，再淡出 500ms 到 3520
+  check('停留到 3 秒仍在', app.view(fuseAt + 3000).message !== null);
+  const fading = app.view(fuseAt + 3270).message;
   check('之后开始淡出', !!fading && Math.abs(fading.alpha - 0.5) < 0.03, fading && fading.alpha);
   check('淡出也在原位', fading && fading.offset === 0, fading && fading.offset);
 
-  check('留言会自动消失', app.view(fuseAt + 14001).message === null);
-  app.update(fuseAt + 14001);
-  check('消失后不再重现', app.view(fuseAt + 14001).message === null);
+  check('留言会自动消失', app.view(fuseAt + 3600).message === null);
+  app.update(fuseAt + 3600);
+  check('消失后不再重现', app.view(fuseAt + 3600).message === null);
   check('2048 不再用 toast 打断', toasts.length === toastCountBefore, toasts.slice(toastCountBefore).join('|'));
 
   // 留言不能抢占滑动：合成后立刻还能继续操作
@@ -450,7 +472,7 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   const m4096 = app4.view(fuse4096).message;
   check('合成 4096 有另一句留言', !!m4096 && m4096.text === '这世上，到底什么是永久的', m4096 && m4096.text);
   check('4096 留言同形式淡入', m4096 && m4096.alpha === 0 && m4096.offset === 0, m4096 && m4096.alpha);
-  check('4096 留言同一节奏', Math.abs(app4.view(fuse4096 + 1000).message.alpha - 0.5) < 0.03, app4.view(fuse4096 + 1000).message.alpha);
+  check('4096 留言同一节奏', Math.abs(app4.view(fuse4096 + 160).message.alpha - 0.5) < 0.03, app4.view(fuse4096 + 160).message.alpha);
   check('4096 不出 toast 抢戏', toasts.length === toastBefore4096, toasts.slice(toastBefore4096).join('|'));
 
   // 两句话互不串台
@@ -495,14 +517,15 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   check('16384 留言从全透明淡入', q16384 && q16384.alpha === 0 && q16384.offset === 0, q16384 && q16384.alpha);
   check('16384 留言不换槽位', q16384 && q16384.slot === undefined);
 
-  // 过 5s 也不该冒出任何东西：这一句和其它里程碑完全同款
-  app4.update(fuse16384 + 5400);
-  check('5s 后不弹选项', app4.view(fuse16384 + 5400).choice === undefined);
-  check('5s 后留言仍在呼吸', app4.view(fuse16384 + 5400).message.alpha > 0);
+  // 过 3s 也不该冒出任何东西：这一句和其它里程碑完全同款
+  app4.update(fuse16384 + 3000);
+  check('5s 后不弹选项', app4.view(fuse16384 + 3000).choice === undefined);
+  check('长句停留更久，3 秒时还在呼吸', app4.view(fuse16384 + 3000).message.alpha > 0);
 
-  // 2s 淡入 → 10s 闪烁 → 2s 淡出，共 14s 后收干净
-  app4.update(fuse16384 + 14000);
-  check('14s 后留言收场', app4.view(fuse16384 + 14000).message === null);
+  // 「人面不知何处去，桃花依旧笑春风」15 字 → 900 + 15×200 = 3900ms 停留
+  // 320 淡入 + 3900 停留 + 500 淡出 = 4720ms 后收干净
+  app4.update(fuse16384 + 4800);
+  check('按自身长度收场', app4.view(fuse16384 + 4800).message === null);
 
   // ---------- 14. 512 及以上的上报 ----------
   const rep = createApp({ width: 375, height: 812, safeTop: 44 });
@@ -712,7 +735,37 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   const longSize = longCall ? parseInt(longCall.font.match(/(\d+)px/)[1], 10) : 0;
   check('超长文案自动缩字', longSize >= 9 && longSize < 16, longCall && longCall.font);
   check('缩字后仍不超棋盘宽度', longSize * longText.length <= layout.size - 28, longSize * longText.length);
-  check('辉光随呼吸变暗', dimGlow.every((v) => v > 0 && v < Math.max(...brightGlow)), dimGlow.join('|') + ' vs ' + Math.max(...brightGlow));
+
+  // 每一帧都是「先薄辉光，再压一层不带阴影的实心字」：
+  // 辉光层负责发光，实心层负责可读，手机上才不会糊成一片
+  const pairs = [];
+  for (let i = 0; i < noticeCalls.length; i += 2) pairs.push([noticeCalls[i], noticeCalls[i + 1]]);
+  check('每帧正好画两笔', noticeCalls.length === 2 && noticeCalls.length % 2 === 0, noticeCalls.length);
+  check('第一笔带辉光', pairs.every((p) => p[0] && p[0].shadowBlur > 0), pairs.map((p) => p[0] && p[0].shadowBlur).join('|'));
+  check('第二笔完全不带阴影', pairs.every((p) => p[1] && p[1].shadowBlur === 0), pairs.map((p) => p[1] && p[1].shadowBlur).join('|'));
+  check('两笔位置完全重合', pairs.every((p) => p[0].x === p[1].x && p[0].y === p[1].y), pairs.map((p) => p[0].x + ',' + p[0].y + '/' + p[1].x + ',' + p[1].y).join(' | '));
+  check('辉光半径只占字号的两成出头', pairs.every((p) => p[0].shadowBlur <= 16 * 0.22 + 0.01), pairs.map((p) => p[0].shadowBlur).join('|'));
+  // 辉光不能自成一层雾：半径超过字号四分之一，真机上就会盖过笔画
+  check('辉光不再是厚重的一团', pairs.every((p) => p[0].shadowBlur < 16 * 0.25), pairs.map((p) => p[0].shadowBlur).join('|'));
+  // 辉光层（第一笔）随呼吸变暗；第二笔永远是实心字，不跟着变
+  const dimBlur = dimGlow[0];
+  check('辉光随呼吸变暗', dimBlur > 0 && dimBlur < Math.max(...brightGlow), dimBlur + ' vs ' + Math.max(...brightGlow));
+  check('实心字不随呼吸变虚', dimGlow[1] === 0, dimGlow.join('|'));
+
+  // 只熄 shadowBlur 还不够：真机发灰的真凶是拿呼吸亮度当 globalAlpha 去画实心字。
+  // 闪烁低谷 alpha 只有 0.35，整句话连同实心层一起变 35% 透明，笔画就透出底色了。
+  const dimPairs = [];
+  calls.filter((c) => c.text === '或许，一切都有尽头').slice(-2).forEach((c) => dimPairs.push(c));
+  check('低谷时辉光层跟着变淡', dimPairs[0] && dimPairs[0].alpha < 0.5, dimPairs[0] && dimPairs[0].alpha);
+  check('低谷时实心字仍然完全不透明', dimPairs[1] && dimPairs[1].alpha === 1, dimPairs[1] && dimPairs[1].alpha);
+
+  // 反过来，淡入阶段的确该让字一起渐显，否则一出现就是硬切
+  draw(ctx, layout, {
+    score: 0, best: 0, topTile: 2048, tiles: [], overlay: '',
+    message: { text: '或许，一切都有尽头', alpha: 0.4, ink: 0.4, offset: 0, glow: 0.4 },
+  });
+  const fadeIn = calls.filter((c) => c.text === '或许，一切都有尽头').slice(-2);
+  check('淡入时实心字跟着渐显', fadeIn[1] && Math.abs(fadeIn[1].alpha - 0.4) < 0.001, fadeIn[1] && fadeIn[1].alpha);
 
   let noticeError = null;
   try {
@@ -827,7 +880,7 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   // 不能写未来日期；发版当天必须改成今天，所以这里只在「晚于今天」时报错
   check('更新时间不晚于今天', meta.UPDATE_DATE <= todayText, meta.UPDATE_DATE + ' vs ' + todayText);
   // 版本号必须比已上线的 1.5.1 新，否则手机上分不清跑的是哪一版
-  check('版本号已递增到 2.1.2', meta.VERSION === '2.1.2', meta.VERSION);
+  check('版本号已递增到 2.3.1', meta.VERSION === '2.3.1', meta.VERSION);
 
   // ---------- 19. 滑动速度：手快时小位移也算滑动 ----------
   const { createApp: makeFast } = require('../game2048-game/src/app.js');
@@ -1026,12 +1079,15 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   const talkFull = talkApp.view(talkClock + 500).message;
   check('亮起后停住', !!talkFull && talkFull.alpha > 0.99, talkFull && talkFull.alpha);
   check('点击台词不闪烁', [800, 1200, 1800].every((ms) => talkApp.view(talkClock + ms).message.alpha > 0.99));
-  check('点击台词停留几秒', !!talkApp.view(talkClock + 2600).message, 'still there');
-  const talkFade = talkApp.view(talkClock + 3000).message;
+  // 停留时长按这句话自身的字数算：900 + 字数×200，夹在 1.5s ~ 5.2s
+  const holdOf = (text) => Math.max(1500, Math.min(5200, 900 + text.length * 200));
+  const hold = holdOf(talk0.text);
+  check('点击台词停留够看完这句话', !!talkApp.view(talkClock + 260 + hold - 100).message, 'still there');
+  const talkFade = talkApp.view(talkClock + 260 + hold + 210).message;
   check('之后由亮到暗', !!talkFade && talkFade.alpha > 0.1 && talkFade.alpha < 0.9, talkFade && talkFade.alpha);
-  const talkFadeLate = talkApp.view(talkClock + 3150).message;
+  const talkFadeLate = talkApp.view(talkClock + 260 + hold + 350).message;
   check('淡出越来越暗', !!talkFadeLate && talkFadeLate.alpha < talkFade.alpha, (talkFadeLate && talkFadeLate.alpha) + ' vs ' + (talkFade && talkFade.alpha));
-  check('走完自动消失', talkApp.view(talkClock + 4000).message === null);
+  check('走完自动消失', talkApp.view(talkClock + 260 + hold + 500).message === null);
 
   // 再次点击别的方块：上一句立即由亮到暗消失
   talkClock += 6000;
@@ -1048,22 +1104,45 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
   check('点别的方块让上一句开始淡出', !!cut && cut.alpha < 0.99, cut && cut.alpha);
   check('淡出后彻底消失', talkApp.view(talkClock + 600).message === null || talkApp.view(talkClock + 600).message.kind === 'talk');
 
-  // 滑动同样打断
-  talkClock += 5000;
+  // 滑动不算打断：方块只是挪了位置，话还没说完就让它说完。
+  // 先用一次真实移动把 maxSeen 抬到 2048，免得后面滑动 1024 时又触发一次首次台词把话顶掉。
+  talkApp.setTiles([{ id: 20, r: 3, c: 0, v: 2048 }]);
   talkApp.update(talkClock);
+  talkApp.move('up', talkClock);
+  talkClock += 1000;
+  talkApp.update(talkClock);
+
   talkApp.setTiles([{ id: 1, r: 0, c: 3, v: 1024 }]);
   talkApp.update(talkClock);
   const pRight = centerOf(0, 3);
   talkApp.handleTap(pRight.x, pRight.y);
   talkClock += 600;
   check('滑动前台词在亮着', !!talkApp.view(talkClock).message);
+  const swipedText = talkApp.view(talkClock).message.text;
   talkApp.move('left', talkClock);
+  talkApp.update(talkClock + 200);
   const afterSwipe = talkApp.view(talkClock + 200).message;
-  check('滑动让台词由亮到暗', !afterSwipe || afterSwipe.alpha < 0.99, afterSwipe && afterSwipe.alpha);
+  check('滑动挪走位置但不打断台词', !!afterSwipe && afterSwipe.text === swipedText && afterSwipe.alpha > 0.99, afterSwipe && afterSwipe.text + '@' + (afterSwipe && afterSwipe.alpha));
+
+  // 说话的那块被这次滑动合掉了 → 台词立刻收场
+  talkClock += 5000;
+  talkApp.update(talkClock);
+  talkApp.setTiles([{ id: 11, r: 0, c: 2, v: 4 }, { id: 12, r: 0, c: 3, v: 4 }]);
+  talkApp.update(talkClock);
+  const pDying = centerOf(0, 3);
+  talkApp.handleTap(pDying.x, pDying.y);
+  talkClock += 600;
+  const dyingText = talkApp.view(talkClock).message;
+  check('被合并前台词正在说', !!dyingText && dyingText.alpha > 0.99, dyingText && dyingText.alpha);
+  talkApp.move('left', talkClock);
+  const afterMerge = talkApp.view(talkClock + 200).message;
+  check('说话的那块被合并掉，台词跟着淡出', !afterMerge || afterMerge.alpha < 0.6, afterMerge && afterMerge.alpha);
+  talkApp.update(talkClock + 700);
+  check('合并后台词彻底消失', talkApp.view(talkClock + 700).message === null);
 
   Date.now = realNowTalk;
 
-  // 首次合成的里程碑句不被打断，按原节奏走满
+  // 首次合成的里程碑句同样按自身长度走，不再固定 14 秒
   {
     const keepApp = createApp({ width: 375, height: 812, safeTop: 44 });
     keepApp.start(ctx);
@@ -1074,8 +1153,9 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
     keepApp.move('left', fuseNow);
     check('首次合成走 first 通道', keepApp.view(fuseNow).message.kind === 'first', keepApp.view(fuseNow).message.kind);
     keepApp.move('down', fuseNow + 100);
-    check('滑动不打断首次留言', !!keepApp.view(fuseNow + 3000).message, 'still visible');
-    check('首次留言仍是 14 秒节奏', keepApp.view(fuseNow + 13000).message !== null && keepApp.view(fuseNow + 14500).message === null);
+    check('滑动不打断首次留言', !!keepApp.view(fuseNow + 1000).message, 'still visible');
+    // 「或许，一切都有尽头」9 字 → 900 + 1800 = 2700ms 停留，320 + 2700 + 500 = 3520
+    check('首次留言也按自身长度收场', keepApp.view(fuseNow + 3400).message !== null && keepApp.view(fuseNow + 3600).message === null);
   }
 
   // ---------- 22. 点击方块时的弹性动画 ----------
@@ -1114,8 +1194,28 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
     check('弹起的峰值约 1.17', peak > 1.13 && peak < 1.2, peak);
     check('回弹会略微缩过头', dip < 0.95, dip);
     check('弹性幅度不超过合成时的 1.18', peak <= 1.18, peak);
-    check('弹性结束后回到原尺寸', scaleOf(popApp.view(popClock + 300), 512) === 1, scaleOf(popApp.view(popClock + 300), 512));
-    check('动画时长约 300ms', scaleOf(popApp.view(popClock + 340), 512) === 1);
+    // 弹完之后不是彻底静止，而是转入慢速起伏——否则看不出是它在说话
+    const settled = scaleOf(popApp.view(popClock + 300), 512);
+    check('弹性结束后不再大幅跳动', settled > 0.99 && settled < 1.16, settled);
+    const later = scaleOf(popApp.view(popClock + 340), 512);
+    check('340ms 时只剩轻微起伏', later > 0.99 && later < 1.16, later);
+
+    // 弹起那 300ms 之外，整段说话期间都要在动：采满一个完整来回（周期 2200ms）
+    const speakSamples = [];
+    for (let ms = 400; ms <= 400 + 2200; ms += 25) speakSamples.push(scaleOf(popApp.view(popClock + ms), 512));
+    const speakMax = Math.max.apply(null, speakSamples);
+    const speakMin = Math.min.apply(null, speakSamples);
+    check('说话期间方块一直在起伏', speakMax - speakMin > 0.08, speakMax - speakMin);
+    check('起伏幅度温和，不超过 15%', speakMax <= 1.15, speakMax);
+    check('起伏不会把方块缩小', speakMin >= 0.999, speakMin);
+
+    // 节奏放慢到 2.2 秒一个来回：谷值在 0 与 2200 处，峰值在 1100 处
+    // 起伏起点是 speak.start（= 点击那一刻），所以这里按点击后偏移量取样
+    const waveAt = (ms) => scaleOf(popApp.view(popClock + ms), 512);
+    const atHalf = waveAt(1100);
+    const atFull = waveAt(2200);
+    check('一个来回是 2.2 秒，半程时鼓到最大', atHalf > atFull + 0.08, 'half=' + atHalf + ' full=' + atFull);
+    check('走完一整个来回又缩回最小', Math.abs(atFull - 1) < 0.01, atFull);
 
     // 只有说话的那一块在动
     check('说话期间另一块始终不动', samples.every((s) => scaleOf(popApp.view(popClock), 64) === 1));
@@ -1134,10 +1234,43 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
     const afterOther = popApp.view(popClock + 20);
     check('点另一块时换成它弹', scaleOf(afterOther, 64) > 1 && scaleOf(afterOther, 512) === 1, scaleOf(afterOther, 64) + '/' + scaleOf(afterOther, 512));
 
-    // 滑动之后不该留下残留缩放（滑动会换掉整批方块，被点的那块也回到原尺寸）
+    // 发光只落在正在说话的那一块上，别人身上必须是 0
+    const speakOf = (view, v) => {
+      const hit = view.tiles.filter((t) => t.v === v);
+      return hit.length ? hit[0].speak : -1;
+    };
+    const glowView = popApp.view(popClock + 600);
+    check('说话的那一块带发光', speakOf(glowView, 64) > 0.5, speakOf(glowView, 64));
+    check('不发光的方块其余都是 0', glowView.tiles.filter((t) => t !== undefined && t.speak > 0).length === 1);
+    check('发光跟着台词明暗走', speakOf(popApp.view(popClock + 100), 64) < speakOf(glowView, 64), speakOf(popApp.view(popClock + 100), 64));
+
+    // 光是在渲染层画的：数一数说话那一块周围的描边次数。
+    // 棋盘是深色的，光必须用白色描边，用方块自己的底色会被吃掉看不见。
+    const strokeSpy = makeCtx();
+    let strokes = 0;
+    let lastStrokeStyle = '';
+    strokeSpy.stroke = function () { strokes += 1; lastStrokeStyle = this.strokeStyle; };
+    calls.length = 0;
+    render.draw(strokeSpy, popApp.layout, popApp.view(popClock + 600));
+    check('说话的那一块周围画了多圈描边', strokes >= 3, strokes);
+    check('描边用的是亮色而不是方块底色', lastStrokeStyle !== '#edc53f', lastStrokeStyle);
+
+    // 没在说话的方块不该被描边
+    const strokeQuiet = makeCtx();
+    let quietStrokes = 0;
+    strokeQuiet.stroke = function () { quietStrokes += 1; };
+    calls.length = 0;
+    const quietView = popApp.view(popClock + 600);
+    quietView.tiles.forEach((t) => { t.speak = 0; });
+    render.draw(strokeQuiet, popApp.layout, quietView);
+    check('没人说话时不画这些光环', strokes > quietStrokes, [strokes, quietStrokes]);
+
+    // 滑动不算打断，所以说话的那块滑动后仍在动；
+    // 但它「说话」的起伏本来就该一直在，这里要验的是没有残留的「点击弹一下」的缩放。
+    // 用一个没被点过的方块核对：它的缩放必须是 1。
     popClock += 5000;
     popApp.update(popClock);
-    popApp.setTiles([{ id: 9, r: 0, c: 3, v: 1024 }]);
+    popApp.setTiles([{ id: 9, r: 0, c: 3, v: 1024 }, { id: 10, r: 1, c: 3, v: 8 }]);
     popApp.update(popClock);
     const swipePoint = popCenter(0, 3);
     popApp.handleTap(swipePoint.x, swipePoint.y);
@@ -1146,7 +1279,49 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
     popApp.update(popClock + 200); // 滑动动画走完，进入落定
     popApp.update(popClock + 600); // 落定也走完，回到 idle
     const swipeView = popApp.view(popClock + 600);
-    check('滑动落定后没有残留缩放', swipeView.tiles.every((t) => t.scale === 1), JSON.stringify(swipeView.tiles.map((t) => t.v + ':' + t.scale)));
+    check('没被点过的方块没有残留缩放', swipeView.tiles.filter((t) => t.v === 8).every((t) => t.scale === 1), JSON.stringify(swipeView.tiles.map((t) => t.v + ':' + t.scale)));
+    check('说话的那块只在说话时起伏，不超出幅度', swipeView.tiles.every((t) => t.scale >= 0.99 && t.scale <= 1.15), JSON.stringify(swipeView.tiles.map((t) => t.v + ':' + t.scale)));
+
+    // ---------- 移动过程中也要一直有动效 ----------
+    // 以前 slide / settle 两个相位返回的方块是「裸」的：scale 恒为 1、speak 恒为 0，
+    // 一滑动那 280ms 里方块就僵住了，看着像卡顿。这里逐帧验一遍。
+    popClock += 5000;
+    popApp.update(popClock);
+    popApp.setTiles([{ id: 31, r: 0, c: 0, v: 64 }, { id: 32, r: 1, c: 1, v: 8 }]);
+    popApp.update(popClock);
+    const sayPoint = popCenter(0, 0);
+    popApp.handleTap(sayPoint.x, sayPoint.y);
+    const sayView = popApp.view(popClock);
+    check('移动前它已经在说话', !!sayView.message && sayView.message.kind === 'talk', sayView.message && sayView.message.kind);
+
+    // 等台词淡入走完（TALK_IN = 260ms）再滑，否则量到的是淡入中的暗值
+    const glideStart = popClock + 320;
+
+    // 把它往下挪一格（不合并、不消失），滑动期间逐帧取样
+    popApp.move('down', glideStart);
+    const slideView = popApp.view(glideStart + 60);
+    const slideTile = slideView.tiles.filter((t) => t.v === 64)[0];
+    check('滑动过程中说话的那块还在发光', !!slideTile && slideTile.speak > 0.5, slideTile && slideTile.speak);
+    check('滑动过程中它没有僵在 1 倍', !!slideTile && slideTile.scale !== 1, slideTile && slideTile.scale);
+
+    const glideScales = [];
+    const glideGlows = [];
+    for (let ms = 0; ms <= 260; ms += 20) {
+      const one = popApp.view(glideStart + ms).tiles.filter((t) => t.v === 64)[0];
+      if (one) {
+        glideScales.push(one.scale);
+        glideGlows.push(one.speak);
+      }
+    }
+    check('整段滑动里发光一直在', glideGlows.length > 8 && glideGlows.every((g) => g > 0.5), glideGlows.length);
+    check('整段滑动里缩放一直跟着起伏在变', glideScales.length > 8 && new Set(glideScales.map((s) => s.toFixed(4))).size > 3, glideScales.join(','));
+
+    // 落定阶段同样不能断
+    popApp.update(glideStart + 400);
+    const settleView = popApp.view(glideStart + 400);
+    const settleTile = settleView.tiles.filter((t) => t.v === 64)[0];
+    check('落定阶段说话的那块仍在发光', !!settleTile && settleTile.speak > 0.5, settleTile && settleTile.speak);
+    check('落定阶段它也没有僵在 1 倍', !!settleTile && settleTile.scale !== 1, settleTile && settleTile.scale);
 
     Date.now = realNowPop;
   }
@@ -1205,6 +1380,167 @@ check('当前时间右对齐棋盘右边界', clockCall && clockCall.align === '
     check('指定开局值不影响后续补块随机', (() => { customGame.spawn(); const v = customGame.tiles[customGame.tiles.length - 1].v; return v === 2 || v === 4; })());
 
     Date.now = realNowStart;
+  }
+
+  // ---------- 24. 真机清晰度：像素吸附与「字先到位」 ----------
+  {
+    // 手机 DPR 常是 2.75 / 3.5 这种非整数，缩放系数 1031/375 = 2.749333...
+    const ratio = 2.749333;
+    const hd = computeLayout(375, 812, 44, 34, ratio);
+    check('布局记住了物理像素比', Math.abs(hd.dpr - ratio) < 1e-6, hd.dpr);
+
+    // 吸附的本质：逻辑值 × 比例 ≈ 整数，笔画才落在物理像素格上
+    const grid = [0, 7.3, 15.3, 158.62, 333.33];
+    check(
+      '吸附后的坐标乘上比例落在整数物理像素',
+      grid.every((v) => Math.abs(hd.snap(v) * ratio - Math.round(hd.snap(v) * ratio)) < 1e-6),
+      grid.map((v) => hd.snap(v) * ratio).join('|')
+    );
+    check('吸附偏移不超过半个物理像素', grid.every((v) => Math.abs(hd.snap(v) - v) * ratio <= 0.5 + 1e-6), grid.map((v) => (hd.snap(v) - v) * ratio).join('|'));
+    check(
+      '吸附后的字号乘上比例也是整数',
+      [9, 11, 12.4, 15.3, 16].every((s) => Math.abs(hd.snapFont(s) * ratio - Math.round(hd.snapFont(s) * ratio)) < 1e-6),
+      [9, 11, 12.4, 15.3, 16].map((s) => hd.snapFont(s) * ratio).join('|')
+    );
+    check('没有 dpr 时退回整数取整', computeLayout(375, 812, 44, 34).snap(15.3) === 15);
+
+    // 渲染层真的用上了吸附：字号与基线乘上比例后都落在整数物理像素
+    calls.length = 0;
+    draw(makeCtx(), hd, {
+      score: 0, best: 0, topTile: 2048, tiles: [], overlay: '',
+      message: { text: '人面不知何处去，桃花依旧笑春风', alpha: 1, offset: 0, ink: 1 },
+    });
+    const hdMsg = calls.filter((c) => c.text === '人面不知何处去，桃花依旧笑春风')[0];
+    const hdSize = hdMsg ? Number(hdMsg.font.match(/(\d+(?:\.\d+)?)px/)[1]) : 0;
+    check('留言字号吸附后是整数物理像素', Math.abs(hdSize * ratio - Math.round(hdSize * ratio)) < 1e-6, hdSize * ratio);
+    check('留言基线吸附后是整数物理像素', hdMsg && Math.abs(hdMsg.y * ratio - Math.round(hdMsg.y * ratio)) < 1e-6, hdMsg && hdMsg.y * ratio);
+    check('留言水平中心吸附后是整数物理像素', hdMsg && Math.abs(hdMsg.x * ratio - Math.round(hdMsg.x * ratio)) < 1e-6, hdMsg && hdMsg.x * ratio);
+
+    // 方块数字同样吸附
+    calls.length = 0;
+    draw(makeCtx(), hd, {
+      score: 0, best: 0, topTile: 2048, tiles: [{ v: 2048, x: hd.tileX(0), y: hd.tileY(0), scale: 1, alpha: 1 }], overlay: '',
+    });
+    // 注意：标题本身就是 "2048"，所以要取最后一条（方块画在标题之后）
+    const tileCall = calls.filter((c) => c.text === '2048').pop();
+    const tileSize = tileCall ? Number(tileCall.font.match(/(\d+(?:\.\d+)?)px/)[1]) : 0;
+    check('方块数字字号吸附后是整数物理像素', Math.abs(tileSize * ratio - Math.round(tileSize * ratio)) < 1e-6, tileSize * ratio);
+    check('方块数字坐标吸附后是整数物理像素', tileCall && Math.abs(tileCall.y * ratio - Math.round(tileCall.y * ratio)) < 1e-6, tileCall && tileCall.y * ratio);
+
+    // 「字比辉光先亮」：淡入一开始 320ms 内就拉到满，等辉光慢慢跟上
+    const inkApp = createApp({ width: 375, height: 812, safeTop: 44, safeBottom: 34, dpr: 2 });
+    inkApp.restart();
+    const t0 = Date.now();
+    const inkAt = (ms) => {
+      inkApp.update(t0 + ms);
+      const mv = inkApp.view(t0 + ms).message;
+      return mv ? mv.ink : -1;
+    };
+    check('淡入 80ms 字还半透明', Math.abs(inkAt(80) - 80 / 320) < 0.05, inkAt(80));
+    check('淡入 160ms 字已过半', inkAt(160) > 0.45 && inkAt(160) < 0.55, inkAt(160));
+    check('淡入 340ms 字已完全实心', inkAt(340) === 1, inkAt(340));
+    check('淡入结束后辉光也到位', inkApp.view(t0 + 340).message.alpha > 0.99, inkApp.view(t0 + 340).message.alpha);
+
+    // ---------- 25. 合成时的画面震动 ----------
+    // 手机上 wx.vibrateShort 有一半机型没反应，所以震感必须画出来。
+    // 验的是「偏移量本身」：方向跟着滑动走、冲出→回弹→归零、大小数字的差别。
+    const shakeApp = createApp({ width: 375, height: 812, safeTop: 44, safeBottom: 34 });
+    shakeApp.restart();
+    const shakeStart = Date.now() + 5000;
+    shakeApp.update(shakeStart);
+
+    const shakeXAt = (app, base, ms) => {
+      app.update(base + ms);
+      return app.view(base + ms).shake.x;
+    };
+    const shakeYAt = (app, base, ms) => {
+      app.update(base + ms);
+      return app.view(base + ms).shake.y;
+    };
+
+    check('还没合成时没有震动', shakeApp.view(shakeStart).shake.x === 0 && shakeApp.view(shakeStart).shake.y === 0, JSON.stringify(shakeApp.view(shakeStart).shake));
+
+    // 普通合成（2 + 2 → 4），向左划
+    shakeApp.setTiles([{ id: 71, r: 0, c: 0, v: 2 }, { id: 72, r: 0, c: 1, v: 2 }]);
+    shakeApp.update(shakeStart);
+    shakeApp.move('left', shakeStart);
+
+    const smallXs = [];
+    for (let ms = 0; ms <= 260; ms += 4) smallXs.push(shakeXAt(shakeApp, shakeStart, ms));
+    const smallPeak = Math.max.apply(null, smallXs.map(Math.abs));
+    const firstSign = smallXs.filter((v) => Math.abs(v) > 0.3)[0];
+
+    check('合成后画面开始震', smallPeak > 1, smallPeak);
+    check('普通合成峰值约 3px', smallPeak > 2.5 && smallPeak <= 3.2, smallPeak);
+    check('向左划先向左甩', firstSign < 0, firstSign);
+    check('甩出去之后有回弹', smallXs.filter((v) => v > 0.3).length > 0, smallXs.map((v) => v.toFixed(1)).join(','));
+    check('回弹比冲出小，不会来回晃', Math.max.apply(null, smallXs.filter((v) => v > 0)) < smallPeak * 0.6, Math.max.apply(null, smallXs.filter((v) => v > 0)) / smallPeak);
+    check('震动在 200ms 内收住', shakeXAt(shakeApp, shakeStart, 210) === 0, shakeXAt(shakeApp, shakeStart, 210));
+    check('普通合成的纵向位移为 0', smallXs.length > 0 && shakeYAt(shakeApp, shakeStart, 40) === 0, shakeYAt(shakeApp, shakeStart, 40));
+
+    // 方向跟着滑动走：向右划就向右甩、向上划就向上甩
+    const dirApp = createApp({ width: 375, height: 812, safeTop: 44, safeBottom: 34 });
+    dirApp.restart();
+    const dirStart = Date.now() + 5500;
+    dirApp.update(dirStart);
+    dirApp.setTiles([{ id: 73, r: 0, c: 0, v: 2 }, { id: 74, r: 0, c: 1, v: 2 }]);
+    dirApp.update(dirStart);
+    dirApp.move('right', dirStart);
+    check('向右划先向右甩', shakeXAt(dirApp, dirStart, 32) > 0, shakeXAt(dirApp, dirStart, 32));
+
+    const upApp = createApp({ width: 375, height: 812, safeTop: 44, safeBottom: 34 });
+    upApp.restart();
+    const upStart = Date.now() + 5600;
+    upApp.update(upStart);
+    upApp.setTiles([{ id: 75, r: 0, c: 0, v: 2 }, { id: 76, r: 1, c: 0, v: 2 }]);
+    upApp.update(upStart);
+    upApp.move('up', upStart);
+    check('向上划先向上甩', shakeYAt(upApp, upStart, 32) < 0, shakeYAt(upApp, upStart, 32));
+    check('向上划时横向位移为 0', shakeXAt(upApp, upStart, 32) === 0, shakeXAt(upApp, upStart, 32));
+
+    // 大数字（512 + 512 → 1024）：幅度翻倍
+    const bigApp = createApp({ width: 375, height: 812, safeTop: 44, safeBottom: 34 });
+    bigApp.restart();
+    const bigStart = Date.now() + 6000;
+    bigApp.update(bigStart);
+    bigApp.setTiles([{ id: 81, r: 0, c: 0, v: 512 }, { id: 82, r: 0, c: 1, v: 512 }]);
+    bigApp.update(bigStart);
+    bigApp.move('left', bigStart);
+    const bigXs = [];
+    for (let ms = 0; ms <= 260; ms += 4) bigXs.push(shakeXAt(bigApp, bigStart, ms));
+    const bigPeak = Math.max.apply(null, bigXs.map(Math.abs));
+    check('合出 512 以上震得更狠', bigPeak > smallPeak * 1.8, 'small=' + smallPeak + ' big=' + bigPeak);
+    check('大数字震动也不超过 6px', bigPeak <= 6.2, bigPeak);
+
+    // 画布上真的平移了：translate 收到非零 x，且成对 save/restore
+    const beforeShift = shifts.length;
+    bigApp.update(bigStart + 32);
+    const shakeView = bigApp.view(bigStart + 32);
+    render.draw(makeCtx(), shakeApp.layout, shakeView);
+    const drawnShift = shifts.slice(beforeShift).filter((s) => s.x !== 0 || s.y !== 0);
+    check('震动时画布整体平移', drawnShift.length === 1, drawnShift.length);
+    // 位移要吸附到整数物理像素：否则震动那 200ms 会把刚修好的文字清晰度又糊回去
+    const ratioBig = shakeApp.layout.dpr || 1;
+    const snapBy = (v) => Math.round(v * ratioBig) / ratioBig;
+    check(
+      '平移量是 view.shake 吸附到整数物理像素后的值',
+      drawnShift.length === 1 && Math.abs(drawnShift[0].x - snapBy(shakeView.shake.x)) < 1e-6,
+      drawnShift[0] && drawnShift[0].x
+    );
+    check(
+      '平移量落在整数物理像素上',
+      drawnShift.length === 1 && Math.abs(drawnShift[0].x * ratioBig - Math.round(drawnShift[0].x * ratioBig)) < 1e-6,
+      drawnShift[0] && drawnShift[0].x * ratioBig
+    );
+
+    // 不震的时候不该有平移，否则每帧都多一次 save/restore
+    const quietStart = shifts.length;
+    render.draw(makeCtx(), shakeApp.layout, bigApp.view(bigStart + 400));
+    check('不震的时候不平移', shifts.slice(quietStart).filter((s) => s.x !== 0 || s.y !== 0).length === 0, shifts.slice(quietStart).length);
+
+    // 重开一局要把震动状态清干净，否则新局一开始画面是歪的
+    bigApp.restart();
+    check('重开会清掉震动', bigApp.view(Date.now()).shake.x === 0 && bigApp.view(Date.now()).shake.y === 0, JSON.stringify(bigApp.view(Date.now()).shake));
   }
 
   console.log('\n断言总数:', checks, fails === 0 ? 'ALL PASS' : 'FAILED: ' + fails);

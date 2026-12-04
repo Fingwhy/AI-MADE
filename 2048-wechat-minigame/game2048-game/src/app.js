@@ -22,25 +22,86 @@ const SAVE_VERSION = 1;
 // 离开超过这个时长就算新的一局，上报 round_start，避免切后台回来多算开局
 const SESSION_GAP_MS = 5 * 60 * 1000;
 
-// 合成里程碑时在棋盘上方空白带浮现的一句话：原位淡入 2s → 慢速闪烁 10s → 原位淡出 2s
+// 合成里程碑时在棋盘上方空白带浮现的一句话：原位淡入 → 停住 → 原位淡出。
 // 每个数值每局只出现一次（maxSeen 保证同一条不会重复触发）
-// 台词本身在 src/lines.js 的 FIRST_LINES 里，这里只留节奏参数
-const MESSAGE_IN = 2000;
-const MESSAGE_BLINK = 10000;
-const MESSAGE_BLINK_PERIOD = 2500; // 10s 正好 4 个完整起伏，结束时停在最亮处
-const MESSAGE_BLINK_FLOOR = 0.35;
-const MESSAGE_OUT = 2000;
-const MESSAGE_TOTAL = MESSAGE_IN + MESSAGE_BLINK + MESSAGE_OUT;
+// 台词本身在 src/lines.js 的 FIRST_LINES 里，这里只留节奏参数。
+// 停留多久不再固定，由这句话本身的长度决定（见下面的 talkHold）。
+const MESSAGE_IN = 320;
+// 字本身的不透明度只用 MESSAGE_INK_IN 就拉满，剩下的时间给辉光慢慢亮起来。
+// 淡入全程做半透明的话，头几百毫秒一直是「灰字」，手机上看着就是糊。
+const MESSAGE_INK_IN = 320;
+const MESSAGE_OUT = 500;
+// 停留期间辉光只轻轻起伏，幅度压得很小（不低于 0.72），字本身始终实心
+const MESSAGE_BLINK_PERIOD = 2500;
+const MESSAGE_BLINK_FLOOR = 0.72;
 
 // 点击方块冒出来的台词：只由暗到亮，停一会儿，再由亮到暗，不闪烁、不位移
 const TALK_IN = 260;
-const TALK_HOLD = 2600;
+// 实心字比辉光先到位，和 MESSAGE_INK_IN 一个道理
+const TALK_INK_IN = 140;
 const TALK_OUT = 420;
-const TALK_TOTAL = TALK_IN + TALK_HOLD + TALK_OUT;
+
+// 台词停留多久，由这句话自己的长度决定：字多就多留一会儿，字少就别占着画面。
+// 中文念一句大约每字 200ms，再给一拍反应时间；夹在 1.5s ~ 5.2s 之间，
+// 再短的句子也来得及看清，再长的句子也不至于糊在屏幕上。
+const HOLD_BASE = 900;
+const HOLD_PER_CHAR = 200;
+const HOLD_MIN = 1500;
+const HOLD_MAX = 5200;
+
+function talkHold(text) {
+  const length = String(text || '').length;
+  return Math.max(HOLD_MIN, Math.min(HOLD_MAX, HOLD_BASE + length * HOLD_PER_CHAR));
+}
+
+// 一句台词的总时长 = 淡入 + 停留 + 淡出，前后两头随通道不同
+function holdOf(msg) {
+  return msg.hold === undefined ? talkHold(msg.text) : msg.hold;
+}
+
+function totalOf(msg) {
+  if (msg.kind === 'talk') return TALK_IN + holdOf(msg) + TALK_OUT;
+  return MESSAGE_IN + holdOf(msg) + MESSAGE_OUT;
+}
 // 点击方块时它自己弹一下，让人一眼看出「是这块在说话」
 // 峰值约 1.17，和合成时的 1.18 是同一个手感
 const TALK_POP = 300;
 const TALK_POP_K = 0.2;
+
+// 说话期间那块方块要一直动，光弹一下会让人看不出是它在说。
+// 慢一点的起伏：一个来回 SPEAK_PULSE 毫秒，幅度约 14%，
+// 再配合外圈发光一起呼吸，视线一眼就能落回它身上。
+// 周期别调太短——2.2 秒一个来回才是「慢慢说话」的感觉；1.1 秒像在赶时间，0.8 秒直接变成发抖。
+const SPEAK_PULSE = 2200;
+const SPEAK_PULSE_K = 0.14;
+
+// 合成时的画面震动。
+// 手机上 wx.vibrateShort 有一半机型没反应（iOS 尤其明显），光靠马达不保险，
+// 所以把「震一下」直接画出来：整块内容甩一下，越甩越小。
+// 时长必须短——超过 250ms 就开始晕，也盖住了下一步操作。
+const SHAKE_MS = 200;
+// 幅度按「冲出去那一下的峰值」算，普通合成够让人感觉到合上了；
+// 合出 512 以上是真正的里程碑，幅度翻倍才有震撼感。
+// 别再往上加了：有方向感之后，3px 已经很明显，再大会开始晕。
+const SHAKE_AMP = 3;
+const SHAKE_AMP_BIG = 6;
+const SHAKE_BIG_TILE = 512;
+// 阻尼系数与循环数：一起决定「冲出去多重、回弹几下、多久停」。
+// 0.6 / 1.2 / 指数 1.2 的组合：35ms 冲到最大，114ms 弹到反方向最深（回弹约为峰值的
+// 三分之一 —— 太少看不见，人只会觉得「推了一下」，感觉不到弹回来），200ms 基本归零。
+const SHAKE_DAMPING = 0.6;
+const SHAKE_CYCLES = 1.2;
+const SHAKE_FALLOFF = 1.2;
+// 由上面那条阻尼振荡曲线算出的峰值系数：曲线本身最大只到 0.6924，
+// 除一下把峰值归一到 1，这样 SHAKE_AMP 就是「实际能看到的像素数」，调起来不用猜。
+const SHAKE_PEAK = 0.6924;
+// 震动方向跟着滑动方向走：往左划就先往左甩再弹回来。
+const SHAKE_DIRS = {
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  up: { x: 0, y: -1 },
+  down: { x: 0, y: 1 },
+};
 
 // 数据上报：开局一条、512 及以上每次合成一条，都带北京时间的绝对时间戳
 // 事件与字段名需与 We分析「上报管理」中配置的一致
@@ -139,7 +200,7 @@ function readSave(raw) {
 }
 
 function createApp(screen) {
-  let layout = computeLayout(screen.width, screen.height, screen.safeTop, screen.safeBottom);
+  let layout = computeLayout(screen.width, screen.height, screen.safeTop, screen.safeBottom, screen.dpr, screen.scale);
   // 开局固定发两个 2（见 START_VALUES），不再随机
   const game = new Game2048({ startValues: START_VALUES });
 
@@ -160,8 +221,6 @@ function createApp(screen) {
   let overlay = '';
   let touch = null;
   let message = null;
-  // 上一句还在淡出时，先把它记在这里，等它走完再顶上，避免两句话重叠
-  let pendingTalk = null;
   // 每个数值各自记住上一句的索引，抽新句时避开它
   let lastPick = {};
   let roundStartAt = 0;
@@ -173,6 +232,10 @@ function createApp(screen) {
   // 正在说话的那块：id 与起跳时刻，用来算它自己的弹性缩放
   let talkTileId = -1;
   let talkPopAt = 0;
+  // 画面震动：起震时刻、方向、当时的幅度（合出大数字时更狠）
+  let shakeAt = 0;
+  let shakeDir = { x: -1, y: 0 };
+  let shakeAmp = 0;
 
   function saveBest(value) {
     if (value <= storedBest) return;
@@ -216,12 +279,35 @@ function createApp(screen) {
     }
   }
 
-  function vibrate() {
+  function vibrate(big) {
     try {
-      wx.vibrateShort({ type: 'light' });
+      // heavy 只在合出 512 以上时才用——普通合成也重震，玩十分钟手指就麻了
+      wx.vibrateShort({ type: big ? 'heavy' : 'light' });
     } catch (error) {
       // 部分机型不支持
     }
+  }
+
+  // 画面震动的当前偏移。方向跟着滑动走：往左划就先往左甩、再弹回来。
+  // 曲线是「一次带阻尼的衰减振荡」：0 → 冲出 → 反向回弹 → 归零，
+  // 只回弹一次（第二次已经小到看不见），不会变成来回晃。
+  function shakeOffset(now) {
+    if (!shakeAt) return 0;
+    const t = (now - shakeAt) / SHAKE_MS;
+    if (t >= 1) return 0;
+    if (t <= 0) return 0;
+    const wave =
+      Math.sin(Math.PI * 2 * SHAKE_CYCLES * t) *
+      Math.exp(-SHAKE_DAMPING * t) *
+      Math.pow(1 - t, SHAKE_FALLOFF);
+    return (wave / SHAKE_PEAK) * shakeAmp;
+  }
+
+  // 横向与纵向的位移分开取：向左划只有 x 有值，向上划只有 y 有值。
+  function shakeVector(now) {
+    const value = shakeOffset(now);
+    if (!value) return { x: 0, y: 0 };
+    return { x: shakeDir.x * value, y: shakeDir.y * value };
   }
 
   // 小游戏用 wx.reportEvent 上报自定义事件；老环境或小程序版回退到 reportAnalytics。
@@ -255,134 +341,198 @@ function createApp(screen) {
   }
 
   // 把留言换算成当前帧的透明度；全程原地不动，结束后返回 null。
-  // kind = 'first'：首次合成，淡入 → 闪烁 → 淡出，共 14s
-  // kind = 'talk' ：点击方块，暗 → 亮 → 停几秒 → 暗，不闪烁
-  // fadeAt 一旦被写上，就从那一刻的亮度开始快速淡出，用于「滑动或再点一下打断」
+  // 这句留言「字本身」该有多不透明：只在开头极短时间内拉满，之后一直是 1。
+  // 辉光层的呼吸、闪烁都不影响它——手机上亮度低谷时整句话发灰就是这个原因。
+  function inkAt(msg, now) {
+    const elapsed = now - msg.start;
+    if (msg.kind === 'talk') {
+      if (elapsed < TALK_INK_IN) return Math.max(0, elapsed) / TALK_INK_IN;
+      if (elapsed < TALK_IN + holdOf(msg)) return 1;
+      return Math.max(0, 1 - (elapsed - TALK_IN - holdOf(msg)) / TALK_OUT);
+    }
+    if (elapsed < MESSAGE_INK_IN) return Math.max(0, elapsed) / MESSAGE_INK_IN;
+    if (elapsed < MESSAGE_IN + holdOf(msg)) return 1;
+    return Math.max(0, 1 - (elapsed - MESSAGE_IN - holdOf(msg)) / MESSAGE_OUT);
+  }
+
+  // kind = 'first'：首次合成，淡入 → 轻呼吸 → 淡出
+  // kind = 'talk' ：点击方块，暗 → 亮 → 停一会儿 → 暗，不闪烁
+  // 两个通道的停留时间都按这句话的长度算（见 talkHold），不再有「首次一律 14 秒」
+  // fadeAt 一旦被写上，就从那一刻的亮度开始快速淡出，用于「被别的台词顶掉」
+  //
+  // alpha 是给人「明暗呼吸」看的包络，ink 是字本身的不透明度：
+  // 只有淡入淡出、被打断时才让 ink 一起衰减，呼吸期间 ink 恒为 1。
   function messageView(now) {
     if (!message) return null;
-    const talk = message.kind === 'talk';
-    const total = talk ? TALK_TOTAL : MESSAGE_TOTAL;
-    const elapsed = now - message.start;
+    const view = readMessage(message, now);
+    return view;
+  }
+
+  function readMessage(msg, now) {
+    const total = totalOf(msg);
+    const elapsed = now - msg.start;
 
     let alpha;
-    if (message.fadeAt) {
+    let ink;
+    if (msg.fadeAt) {
       // 被打断：从打断瞬间的亮度线性归零，不再往下走原有节奏
-      const from = alphaAt(message, message.fadeAt);
-      const progress = (now - message.fadeAt) / TALK_OUT;
+      const from = alphaAt(msg, msg.fadeAt);
+      const fromInk = inkAt(msg, msg.fadeAt);
+      const progress = (now - msg.fadeAt) / TALK_OUT;
       if (progress >= 1) return null;
       alpha = Math.max(0, from * (1 - progress));
+      ink = Math.max(0, fromInk * (1 - progress));
     } else {
       if (elapsed >= total) return null;
-      alpha = alphaAt(message, now);
+      alpha = alphaAt(msg, now);
+      ink = inkAt(msg, now);
     }
 
     return {
-      text: message.text,
+      text: msg.text,
       alpha: alpha,
+      ink: ink,
       offset: 0,
       glow: alpha,
-      color: message.color,
-      kind: message.kind,
+      color: msg.color,
+      kind: msg.kind,
     };
   }
 
   // 某一时刻这句留言该有多亮（不考虑打断）
   function alphaAt(msg, now) {
     const elapsed = now - msg.start;
+    const hold = holdOf(msg);
     if (msg.kind === 'talk') {
       if (elapsed < TALK_IN) return Math.max(0, elapsed) / TALK_IN;
-      if (elapsed < TALK_IN + TALK_HOLD) return 1;
-      const progress = (elapsed - TALK_IN - TALK_HOLD) / TALK_OUT;
+      if (elapsed < TALK_IN + hold) return 1;
+      const progress = (elapsed - TALK_IN - hold) / TALK_OUT;
       return Math.max(0, 1 - progress);
     }
     if (elapsed < MESSAGE_IN) {
       // 原位逐渐显现：不位移，纯粹由透明到不透明
       return Math.max(0, elapsed) / MESSAGE_IN;
     }
-    if (elapsed < MESSAGE_IN + MESSAGE_BLINK) return blinkAlpha(elapsed - MESSAGE_IN);
-    // 闪烁结束时正停在最亮处，淡出从 1 平滑归零，同样不位移
-    const progress = (elapsed - MESSAGE_IN - MESSAGE_BLINK) / MESSAGE_OUT;
+    // 停留期间只让辉光轻轻起伏，幅度很小（不低于 0.72），字本身始终实心
+    if (elapsed < MESSAGE_IN + hold) return blinkAlpha(elapsed - MESSAGE_IN);
+    const progress = (elapsed - MESSAGE_IN - hold) / MESSAGE_OUT;
     return Math.max(0, 1 - progress);
   }
 
-  // 首次合成：固定那句，颜色取这个方块本体的底色
-  function showMessage(now, text, value) {
+  // 首次合成：固定那句，颜色取这个方块本体的底色。
+  // tileId 是刚合出来的那一块——它也要跟着动，才看得出是谁在说话。
+  function showMessage(now, text, value, tileId) {
     // 新里程碑会顶掉还在播放的上一条，重新从淡入开始
-    message = { start: now, text: text, color: theme.noticeInk(value), kind: 'first', fadeAt: 0, tileId: 0 };
-    pendingTalk = null;
+    message = {
+      start: now,
+      text: text,
+      hold: talkHold(text),
+      color: theme.noticeInk(value),
+      kind: 'first',
+      fadeAt: 0,
+      tileId: tileId || 0,
+    };
   }
 
   // 点击方块：从该方块句库里抽一句，颜色同样是它本体的底色
-  function showTalk(now, value) {
+  // tileId 记下「是这一块在说」，方块本身的起伏与发光都靠它认人
+  //
+  // 不做排队：上一句还在说的时候点另一块，直接把旧台词换掉。
+  // 排队会让用户点完没反应，得等前一句念完，手感很差。
+  function showTalk(now, value, tileId) {
     const index = lines.pickLine(value, lastPick[value], Math.random);
     if (index < 0) return false;
     lastPick[value] = index;
-    const next = {
+    const text = lines.lineText(lines.LINES[value][index]);
+    message = {
       start: now,
-      text: lines.lineText(lines.LINES[value][index]),
+      text: text,
+      hold: talkHold(text),
       color: theme.noticeInk(value),
       kind: 'talk',
       fadeAt: 0,
-      tileId: 0,
+      tileId: tileId || 0,
     };
-    if (message && !message.fadeAt) {
-      // 上一句还在，先让它淡出，这一句等它走完再上，避免两句话叠在一起
-      message.fadeAt = now;
-      pendingTalk = next;
-    } else {
-      message = next;
-      pendingTalk = null;
-    }
     return true;
   }
 
-  // 滑动或点空白处：正在说的那句立即由亮到暗消失。
-  // 首次合成的里程碑句不打断，按原节奏走满 14s（用户要求「首次的话停留很久」）。
+  // 让正在说的那句由亮到暗消失。
+  // 只在「点空白处」和「说话的那一块被合并掉」时用；
+  // 单纯滑动不算打断——方块只是挪了位置，话还没说完，就让它说完。
   function dismissMessage(now) {
-    pendingTalk = null;
-    if (message && message.kind === 'talk' && !message.fadeAt) message.fadeAt = now;
+    if (message && !message.fadeAt) message.fadeAt = now;
   }
 
-  // 正在说话的那块按 popScale 弹一下；其余方块保持原样
-  function tileScale(tile, now) {
-    if (tile.id !== talkTileId) return 1;
-    const t = (now - talkPopAt) / TALK_POP;
-    if (t < 0 || t >= 1) return 1;
-    return popScale(t);
+  // 正在说话的那一块：跟着这句台词的明暗轻轻起伏，外圈再托一层光。
+  // 认人靠 message.tileId，所以留言一收场动作自动停，不需要额外清理。
+  function speakState(now) {
+    if (!message || !message.tileId) return null;
+    const view = messageView(now);
+    if (!view) return null;
+    return { id: message.tileId, level: view.alpha, start: message.start };
   }
 
-  function idleTiles(now) {
-    return game.tiles.map((tile) => ({
+  // 说话方块的动效因子。
+  // 滑动、落定、静止三个阶段都要用它——只在静止时才有动作的话，
+  // 一移动起来方块就「僵住」了，看着像卡顿。
+  function speakPulse(id, now, speak) {
+    if (!speak || speak.id !== id) return { scale: 1, glow: 0 };
+    // 刚点那一下先按 popScale 弹一下（只有点出来的那个 id 才有起跳时刻），
+    // 之后转入慢速起伏：相位从 0 起步，所以是「长起来」而不是「跳一下」
+    const pop = id === talkTileId ? popScale((now - talkPopAt) / TALK_POP) : 1;
+    const wave = 0.5 - 0.5 * Math.cos((2 * Math.PI * (now - speak.start)) / SPEAK_PULSE);
+    return { scale: pop * (1 + wave * SPEAK_PULSE_K), glow: speak.level };
+  }
+
+  function tileView(tile, now, speak) {
+    const pulse = speakPulse(tile.id, now, speak);
+    return {
       v: tile.v,
       x: layout.tileX(tile.c),
       y: layout.tileY(tile.r),
-      scale: tileScale(tile, now),
+      scale: pulse.scale,
       alpha: 1,
-    }));
+      speak: pulse.glow,
+    };
+  }
+
+  function idleTiles(now) {
+    const speak = speakState(now);
+    return game.tiles.map((tile) => tileView(tile, now, speak));
   }
 
   function viewTiles(now) {
+    const speak = speakState(now);
     if (phase === 'slide') {
       const t = Math.min(1, (now - phaseStart) / SLIDE_MS);
       const eased = easeOut(t);
-      return slideList.map((item) => ({
-        v: item.v,
-        x: item.fromX + (item.toX - item.fromX) * eased,
-        y: item.fromY + (item.toY - item.fromY) * eased,
-        scale: 1,
-        alpha: 1,
-      }));
+      return slideList.map((item) => {
+        const pulse = speakPulse(item.id, now, speak);
+        return {
+          v: item.v,
+          x: item.fromX + (item.toX - item.fromX) * eased,
+          y: item.fromY + (item.toY - item.fromY) * eased,
+          scale: pulse.scale,
+          alpha: 1,
+          speak: pulse.glow,
+        };
+      });
     }
     if (phase === 'settle') {
       const t = Math.min(1, (now - phaseStart) / SETTLE_MS);
       const eased = easeOut(t);
-      return settleList.map((item) => ({
-        v: item.v,
-        x: item.x,
-        y: item.y,
-        scale: item.from + (1 - item.from) * eased,
-        alpha: 1,
-      }));
+      return settleList.map((item) => {
+        const pulse = speakPulse(item.id, now, speak);
+        return {
+          v: item.v,
+          x: item.x,
+          y: item.y,
+          // 落定的缩放是 0.3→1 或 1.18→1，说话起伏要叠在上面而不是被它盖掉
+          scale: (item.from + (1 - item.from) * eased) * pulse.scale,
+          alpha: 1,
+          speak: pulse.glow,
+        };
+      });
     }
     return idleTiles(now);
   }
@@ -400,7 +550,7 @@ function createApp(screen) {
       let from = 1;
       if (tile.id === spawnId) from = 0.3;
       else if (merged[tile.id]) from = 1.18;
-      return { v: tile.v, x: layout.tileX(tile.c), y: layout.tileY(tile.r), from: from };
+      return { id: tile.id, v: tile.v, x: layout.tileX(tile.c), y: layout.tileY(tile.r), from: from };
     });
     phase = 'settle';
     phaseStart = now;
@@ -421,8 +571,16 @@ function createApp(screen) {
     const plan = game.move(direction);
     if (!plan) return false;
     lastMoveAt = now;
-    // 滑动会打断正在说的台词，让它直接淡出
-    dismissMessage(now);
+
+    // 滑动本身不算打断：方块只是挪了位置，话还没说完就让它说完。
+    // 只有「说话的那一块被这次滑动合掉了」才收场——
+    // 要么它被别的块吃掉（removed），要么它自己变大了（merges），原来的声音就不该留在屏幕上。
+    if (message && message.tileId) {
+      const speaker = message.tileId;
+      const eaten = plan.removed.indexOf(speaker) >= 0;
+      const merged = plan.merges.some((item) => item.id === speaker);
+      if (eaten || merged) dismissMessage(now);
+    }
 
     const targets = {};
     plan.moves.forEach((item) => {
@@ -435,6 +593,7 @@ function createApp(screen) {
     slideList = before.tiles.map((tile) => {
       const target = targets[tile.id] || tile;
       return {
+        id: tile.id,
         v: tile.v,
         fromX: layout.tileX(tile.c),
         fromY: layout.tileY(tile.r),
@@ -450,11 +609,22 @@ function createApp(screen) {
     const top = game.maxTile();
     if (top > maxSeen) {
       maxSeen = top;
-      // 每个方块第一次出现时固定说一句，用棋盘上方的留言代替 toast，不打断操作
-      if (lines.FIRST_LINES[top]) showMessage(now, lines.FIRST_LINES[top], top);
+      // 每个方块第一次出现时固定说一句，用棋盘上方的留言代替 toast，不打断操作。
+      // 找一下这次是谁合出来的，让它自己也动起来——光有字看不出是哪一块。
+      const maker = plan.merges.filter((item) => item.v === top)[0];
+      if (lines.FIRST_LINES[top]) showMessage(now, lines.FIRST_LINES[top], top, maker ? maker.id : 0);
       else if (top > 131072) alert('达成 ' + top + '！继续挑战');
     }
-    if (plan.gained > 0) vibrate();
+    // 合成成功就震一下：马达 + 画面。
+    // 画面这一下不依赖硬件，开发者工具里看不到的「震撼」在手机上也一定有。
+    if (plan.gained > 0) {
+      const biggest = plan.merges.reduce((max, item) => Math.max(max, item.v), 0);
+      const big = biggest >= SHAKE_BIG_TILE;
+      shakeAt = now;
+      shakeDir = SHAKE_DIRS[direction] || SHAKE_DIRS.left;
+      shakeAmp = big ? SHAKE_AMP_BIG : SHAKE_AMP;
+      vibrate(big);
+    }
     reportMilestones(plan, now);
 
     best = Math.max(best, game.score);
@@ -468,7 +638,6 @@ function createApp(screen) {
     pendingPlan = null;
     slideList = [];
     message = null;
-    pendingTalk = null;
     lastPick = {};
     roundStartAt = begun;
     reachCount = {};
@@ -477,9 +646,13 @@ function createApp(screen) {
     stuckNotified = false;
     talkTileId = -1;
     talkPopAt = 0;
+    shakeAt = 0;
+    shakeAmp = 0;
+    shakeDir = { x: -1, y: 0 };
     report(ROUND_EVENT, { start_ts: beijingStamp(begun) }); // 开局时刻，北京时间
     maxSeen = game.maxTile();
     settleList = game.tiles.map((tile) => ({
+      id: tile.id,
       v: tile.v,
       x: layout.tileX(tile.c),
       y: layout.tileY(tile.r),
@@ -490,7 +663,11 @@ function createApp(screen) {
     persist();
     // 开局的两块 2 已经在盘上了，所以「2」的开场白不会由 maxSeen 触发，
     // 这里主动说一次；同样是 first 通道，滑动不会打断它。
-    if (lines.FIRST_LINES[2]) showMessage(begun, lines.FIRST_LINES[2], 2);
+    // 挑其中一块跟着起伏，否则看不出这话是哪一块说的。
+    if (lines.FIRST_LINES[2]) {
+      const speaker = game.tiles.filter((tile) => tile.v === 2)[0];
+      showMessage(begun, lines.FIRST_LINES[2], 2, speaker ? speaker.id : 0);
+    }
   }
 
   // 接着上次的存档继续，不重新开局（不重复上报 round_start）
@@ -500,7 +677,6 @@ function createApp(screen) {
     slideList = [];
     settleList = [];
     message = null;
-    pendingTalk = null;
     reachCount = {};
     stuckNotice = null;
     stuckNotified = false;
@@ -578,7 +754,7 @@ function createApp(screen) {
     const width = next.width;
     const height = next.height;
     if (width === layout.width && height === layout.height) return false;
-    layout = computeLayout(width, height, next.safeTop, next.safeBottom);
+    layout = computeLayout(width, height, next.safeTop, next.safeBottom, next.dpr, next.scale);
     // 落定中的方块位置是按旧布局算的，换成新布局后直接落到终态
     if (phase === 'slide' || phase === 'settle') endSettle();
     return true;
@@ -627,20 +803,18 @@ function createApp(screen) {
       restartWithConfirm();
       return;
     }
-    // 点方块 → 说一句；点别处 → 让正在说的那句消失
-    const tile = phase === 'idle' ? tileAt(x, y) : null;
+    // 点方块 → 立刻说一句；点别处 → 让正在说的那句消失。
+    // 不等动画走完：滑动/合并的那一两百毫秒里点下去，也要马上有反应。
+    const tile = tileAt(x, y);
     if (tile) {
       const now = Date.now();
-      if (message && message.kind === 'talk' && !message.fadeAt) {
-        // 同一句还在亮着，再点同一个方块就当是让它收场
-        if (message.tileId === tile.id) {
-          dismissMessage(now);
-          return;
-        }
+      // 同一句还在亮着，再点同一个方块就当是让它收场
+      if (message && !message.fadeAt && message.tileId === tile.id) {
+        dismissMessage(now);
+        return;
       }
-      showTalk(now, tile.v);
-      message.tileId = tile.id;
-      // 台词开始的同时，这块方块自己弹一下，明确「是它在说话」
+      // 台词与「这块在说话」的状态一起挂上去，方块整个说话期间都在起伏、发光
+      showTalk(now, tile.v, tile.id);
       talkTileId = tile.id;
       talkPopAt = now;
       return;
@@ -690,19 +864,13 @@ function createApp(screen) {
   }
 
   function update(now) {
-    // 一句走完：清掉；如果中途点过别的方块，把排队的那句顶上
+    // 一句走完就清掉。没有排队——新台词是直接顶掉旧的，用户点谁就立刻说谁。
     if (message) {
-      const total = message.kind === 'talk' ? TALK_TOTAL : MESSAGE_TOTAL;
+      const total = totalOf(message);
       const done = message.fadeAt
         ? now - message.fadeAt >= TALK_OUT
         : now - message.start >= total;
-      if (done) {
-        message = pendingTalk;
-        pendingTalk = null;
-      }
-    } else if (pendingTalk) {
-      message = pendingTalk;
-      pendingTalk = null;
+      if (done) message = null;
     }
     if (phase === 'slide' && now - phaseStart >= SLIDE_MS) beginSettle(now);
     else if (phase === 'settle' && now - phaseStart >= SETTLE_MS) endSettle();
@@ -738,6 +906,7 @@ function createApp(screen) {
       clock: clockText(now),
       playable: game.canMove(),
       swipeMin: swipeThreshold(10, 60),
+      shake: shakeVector(now),
     };
   }
 
